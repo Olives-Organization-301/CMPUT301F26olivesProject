@@ -11,6 +11,8 @@ import com.example.code.DatabaseCampsiteOwners
 import com.example.code.DatabaseCampsites
 import com.example.code.DatabaseChat
 import com.example.code.DatabaseEntrants
+import com.example.code.DatabaseReviewReplies
+import com.example.code.DatabaseReviews
 
 /** # App State
  *  Implementation of application state management.
@@ -25,7 +27,9 @@ class AppState @RequiresApi(Build.VERSION_CODES.O) constructor(
     val campsites: DatabaseCampsites = DatabaseCampsites(),
     val entrants: DatabaseEntrants = DatabaseEntrants(),
     val alerts: DatabaseAlerts = DatabaseAlerts(),
-    val chat: DatabaseChat = DatabaseChat()
+    val chat: DatabaseChat = DatabaseChat(),
+    val reviews: DatabaseReviews = DatabaseReviews(),
+    val reviewReplies: DatabaseReviewReplies = DatabaseReviewReplies()
 ) {
 
     // State so screens/effects (e.g. lottery notifications) react to logging in and out

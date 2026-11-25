@@ -23,6 +23,7 @@ import com.example.code.classes.Campsite
 import com.example.code.classes.ChatMessage
 import com.example.code.classes.Entrant
 import androidx.core.content.edit
+import java.time.LocalDate
 
 // Kinds of chat messages
 // A Normal Chat Message
@@ -102,25 +103,83 @@ fun locationName(campsite: Campsite, locationIndex: Int): String =
     campsite.getCoordinates().getOrNull(locationIndex)?.getLocationText()?.ifBlank { null }
         ?: "location ${locationIndex + 1}"
 
+/** The days the entrant reserved in one conversation: locationIndex -> sorted dates.
+ *  Only locations whose latest decision is RESERVATION_CONFIRMED are included (a location
+ *  confirmed before dates were saved maps to an empty list).
+ *   Convo: https://claude.ai/share/2de68094-e44b-42b2-88e4-d040633c9b1f
+ */
+@RequiresApi(Build.VERSION_CODES.O)
+fun reservedDates(messages: List<ChatMessage>): Map<Int, List<LocalDate>> =
+    messages.filter { it.type == RESERVATION_CONFIRMED && it.locationIndex >= 0 }
+        .map { it.locationIndex }
+        .distinct()
+        .filter { reservationStatus(messages, it) == RESERVATION_CONFIRMED }
+        .sorted()
+        .associateWith { location ->
+            latestConfirmation(messages, location)?.reservedDates.orEmpty()
+                .mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
+                .sorted()
+        }
+
+/** The newest RESERVATION_CONFIRMED message for [locationIndex] (it holds the reserved dates) */
+private fun latestConfirmation(messages: List<ChatMessage>, locationIndex: Int): ChatMessage? =
+    messages.filter { it.type == RESERVATION_CONFIRMED && it.locationIndex == locationIndex }
+        .maxByOrNull { it.sentAt }
+
 /** "Confirm reservation": sends the automated "You reserved spots..." message (only the first
  *  time this location is confirmed, so changing dates later doesn't repeat it) and moves the
- *  campsite from Active Campsites into Reserved Campsites. */
+ *  campsite from Active Campsites into Reserved Campsites.
+ *  The picked [dates] are saved on that message; "Change Dates" overwrites them. */
+@RequiresApi(Build.VERSION_CODES.O)
 fun confirmReservation(
     appState: AppState,
     campsite: Campsite,
     entrant: Entrant?,
     entrantID: String,
-    locationIndex: Int
+    locationIndex: Int,
+    dates: List<LocalDate> = emptyList()
 ) {
     val messages = appState.chat.conversation(campsite.campsiteID, entrantID)
-    if (reservationStatus(messages, locationIndex) != RESERVATION_CONFIRMED) {
+    val savedDates = dates.sorted().map { it.toString() }   // "yyyy-MM-dd"
+    val existing = latestConfirmation(messages, locationIndex)
+    if (reservationStatus(messages, locationIndex) != RESERVATION_CONFIRMED || existing == null) {
         appState.chat.addMessage(
             lotteryMessage(campsite, entrantID, RESERVATION_CONFIRMED, locationIndex,
                 System.currentTimeMillis(),
                 "You reserved spots for location ${locationIndex + 1} for ${campsite.getName()}")
+                .also { it.reservedDates = savedDates }
         )
+    } else {
+        // Already confirmed: only the dates change
+        appState.chat.updateMessage(existing.copy(reservedDates = savedDates))
     }
     if (entrant != null) reserveCampsite(appState, entrant, campsite.campsiteID)
+}
+
+/** "Cancel Reservation" (Reservations list info popup): cancels every confirmed location at
+ *  [campsite]. Each one goes through declineReservation, so it gets the same automated message,
+ *  notification, locked location and list changes as declining.
+ *   Convo: https://claude.ai/share/2de68094-e44b-42b2-88e4-d040633c9b1f
+ */
+@RequiresApi(Build.VERSION_CODES.O)
+fun cancelReservation(
+    appState: AppState,
+    campsite: Campsite,
+    entrant: Entrant?,
+    entrantID: String
+) {
+    val confirmed = reservedDates(appState.chat.conversation(campsite.campsiteID, entrantID)).keys
+    if (confirmed.isEmpty()) {
+        // Reserved before confirmations were recorded: just take it off the Reserved list
+        if (entrant != null && entrant.getCampsiteLists()[RESERVED_CAMPSITES]?.contains(campsite.campsiteID) == true) {
+            appState.entrants.removeEntrantCampsite(entrant, RESERVED_CAMPSITES, campsite.campsiteID)
+        }
+        return
+    }
+    confirmed.forEach { location ->
+        declineReservation(appState, campsite, entrant, entrantID, location,
+            text = "You cancelled your reservation for ${campsite.getName()} in ${locationName(campsite, location)}")
+    }
 }
 
 /** "Decline reservation": sends the automated "You declined..." message (which also becomes a
@@ -134,13 +193,13 @@ fun declineReservation(
     campsite: Campsite,
     entrant: Entrant?,
     entrantID: String,
-    locationIndex: Int
+    locationIndex: Int,
+    text: String = "You declined a reservation for ${campsite.getName()} in ${locationName(campsite, locationIndex)}"
 ) {
     val campsiteID = campsite.campsiteID
     appState.chat.addMessage(
         lotteryMessage(campsite, entrantID, RESERVATION_DECLINED, locationIndex,
-            System.currentTimeMillis(),
-            "You declined a reservation for ${campsite.getName()} in ${locationName(campsite, locationIndex)}")
+            System.currentTimeMillis(), text)
     )
     if (entrant == null) return
 

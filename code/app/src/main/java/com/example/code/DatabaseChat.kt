@@ -57,7 +57,9 @@ class DatabaseChat {
                 automated = asBoolean(doc.get("automated")) ?: false,
                 type = doc.get("type")?.toString()?.ifBlank { null } ?: MESSAGE_TEXT,
                 locationIndex = asLong(doc.get("locationIndex"))?.toInt() ?: -1,
-                sentAt = asLong(doc.get("sentAt")) ?: 0L
+                sentAt = asLong(doc.get("sentAt")) ?: 0L,
+                reservedDates = (doc.get("reservedDates") as? List<*>)
+                    ?.mapNotNull { it?.toString() }.orEmpty()
             )
         } catch (e: Exception) {
             android.util.Log.e("DB", "could not read message ${doc.id}", e)
@@ -89,6 +91,15 @@ class DatabaseChat {
             _messages.add(message)
         }
         messagesRef.document(id).set(message)
+    }
+
+    /** Overwrites an existing message (same messageID), e.g. new dates on a confirmed reservation
+     * Prompt: https://claude.ai/share/2de68094-e44b-42b2-88e4-d040633c9b1f */
+    fun updateMessage(message: ChatMessage) {
+        if (message.messageID.isBlank()) return addMessage(message)
+        val index = _messages.indexOfFirst { it.messageID == message.messageID }
+        if (index != -1) _messages[index] = message else _messages.add(message)
+        messagesRef.document(message.messageID).set(message)
     }
 
     /** Every message between [entrantID] and [campsiteID], oldest first

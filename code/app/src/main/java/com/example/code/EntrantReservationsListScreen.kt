@@ -14,17 +14,26 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,6 +58,8 @@ import androidx.navigation.NavController
 import com.example.code.classes.AppState
 import com.example.code.classes.Campsite
 import com.example.code.classes.Entrant
+import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.time.LocalDateTime
@@ -101,6 +113,9 @@ fun ReservationsListScreen(
 
     val campsiteCache = remember { mutableStateMapOf<String, Campsite>() }
 
+    // Campsite whose info (calendar) popup is open (null = closed)
+    var infoCampsiteID by remember { mutableStateOf<String?>(null) }
+
     // Once a waiting-list campsite's lottery has started, move it to the Active Campsites list
     // At launch, if there's anything on the waiting list whose lottery begun, it's active, so move it there.
     LaunchedEffect(entrant) {
@@ -112,6 +127,18 @@ fun ReservationsListScreen(
                     if (moveToActiveLotteryIfStarted(appState, e, found)) listVersion++
                 }
             }
+        }
+    }
+
+    // Once every day the entrant reserved at a campsite has passed, move it from Reserved
+    // Campsites to Past Campsites. Re-checked when the chat loads (that's where the dates are saved).
+    val chatSize = appState.chat.messages.size
+    LaunchedEffect(entrant, chatSize) {
+        val e = entrant ?: return@LaunchedEffect
+        val userID = appState.userID ?: return@LaunchedEffect
+        e.getCampsiteLists()[RESERVED_CAMPSITES].orEmpty().toList().forEach { id ->
+            val reserved = reservedDates(appState.chat.conversation(id, userID))
+            if (moveToPastIfStayEnded(appState, e, id, reserved)) listVersion++
         }
     }
 
@@ -201,6 +228,7 @@ fun ReservationsListScreen(
                         // Open the chat between this entrant and this campsite
                         navController.navigate("entrantMessages/$campsite")
                     },
+                    onInfo = { infoCampsiteID = campsite },
                     onRemove = {
                         // Remove the campsite from the entrant's own list
                         entrant?.let {
@@ -221,6 +249,30 @@ fun ReservationsListScreen(
 
     }
 
+    // Info popup: the campsite's calendar, plus the reserved days and "Cancel Reservation"
+    val infoID = infoCampsiteID
+    val userID = appState.userID
+    if (infoID != null && userID != null) {
+        // Confirmed locations -> reserved days (re-read whenever the chat changes)
+        val reserved = reservedDates(appState.chat.conversation(infoID, userID))
+        val onReservedList = entrant?.getCampsiteLists()?.get(RESERVED_CAMPSITES)?.contains(infoID) == true
+        ReservationInfoDialog(
+            campsiteID = infoID,
+            campsite = campsiteCache[infoID],
+            reserved = reserved,
+            isReserved = reserved.isNotEmpty() || onReservedList,
+            isPast = selectedList == PAST_CAMPSITES,
+            onDismiss = { infoCampsiteID = null },
+            onCancelReservation = {
+                campsiteCache[infoID]?.let { site ->
+                    cancelReservation(appState, site, entrant, userID)
+                }
+                infoCampsiteID = null
+                listVersion++   // the campsite may have moved lists
+            }
+        )
+    }
+
 
 }
 
@@ -237,11 +289,9 @@ fun CampsiteCard(
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
     onClick: () -> Unit = {},
-    onChat: () -> Unit = {}
+    onChat: () -> Unit = {},
+    onInfo: () -> Unit = {}
 ) {
-    // Per-card UI state (placeholder until the Database exists)
-    var starred by remember { mutableStateOf(false) }
-
     Card(
         onClick = onClick,
         modifier = modifier
@@ -290,7 +340,7 @@ fun CampsiteCard(
                         )
                     }
 
-                    // Action icons (remove / favorite / chat)
+                    // Action icons (remove / info / chat)
                     Column(
                         modifier = Modifier.fillMaxHeight(),
                         verticalArrangement = Arrangement.SpaceBetween,
@@ -301,10 +351,15 @@ fun CampsiteCard(
                             fontSize = 22.sp,
                             modifier = Modifier.clickable { onRemove() }
                         )
-                        Text(
-                            text = if (starred) "★" else "☆",
-                            fontSize = 22.sp,
-                            modifier = Modifier.clickable { starred = !starred }
+                        // Info: opens the calendar / reservation popup
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = "Campsite info",
+                            tint = LocalContentColor.current,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clickable { onInfo() }
+                                .testTag("campsiteInfo_$campsiteID")
                         )
                         // Chat: opens this campsite's conversation in Messages
                         Text(
@@ -317,6 +372,185 @@ fun CampsiteCard(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Info popup from a campsite card's ⓘ button.
+ *  - Not reserved: a calendar of the campsite's vacation dates (light-blue band)
+ *  - Reserved: the same calendar with the reserved days circled, a list of which location
+ *    each reserved day is for, and a "Cancel Reservation" button (asks to confirm first)
+ *  - Past (Past Campsites list): the days the entrant had reserved, with no Cancel button
+ *  @param reserved locationIndex -> reserved days (from reservedDates in Lottery.kt)
+ *  Convo: https://claude.ai/share/2de68094-e44b-42b2-88e4-d040633c9b1f
+ */
+@RequiresApi(Build.VERSION_CODES.O)
+@Composable
+fun ReservationInfoDialog(
+    campsiteID: String,
+    campsite: Campsite?,
+    reserved: Map<Int, List<LocalDate>>,
+    isReserved: Boolean,
+    isPast: Boolean = false,
+    onDismiss: () -> Unit,
+    onCancelReservation: () -> Unit
+) {
+    val name = campsite?.getName() ?: campsiteID
+    val ranges = campsite?.getVacationStartTimes().orEmpty()
+    val allReserved = reserved.values.flatten().toSet()
+    var confirmingCancel by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        // Title + ✕
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(name, modifier = Modifier.weight(1f))
+                Text(
+                    text = "✕",
+                    fontSize = 22.sp,
+                    modifier = Modifier
+                        .clickable { onDismiss() }
+                        .padding(start = 8.dp)
+                        .testTag("closeReservationInfo")
+                )
+            }
+        },
+        text = {
+            Column {
+                when {
+                    campsite == null -> Text("Loading…", fontSize = 14.sp)
+
+                    // Past campsite with no saved dates (stayed before dates were recorded)
+                    isPast && allReserved.isEmpty() -> {
+                        Text("Your past stay at $name", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Text("No reserved dates were recorded for this stay.", fontSize = 14.sp)
+                        Spacer(Modifier.height(8.dp))
+                        AvailableDatesCalendar(ranges)
+                    }
+
+                    // Not reserved: just the campsite's vacation dates
+                    !isPast && !isReserved -> {
+                        Text("Vacation dates", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Spacer(Modifier.height(8.dp))
+                        if (ranges.isEmpty()) {
+                            Text("No dates have been set for this campsite yet.", fontSize = 14.sp)
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        AvailableDatesCalendar(ranges)
+                    }
+
+                    // Reserved (or past): circled days + which location they're for
+                    // (+ Cancel Reservation, unless the stay is already over)
+                    else -> {
+                        Text(
+                            if (isPast) "Your past stay at $name" else "Your reservation at $name",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        SelectableDatesCalendar(
+                            ranges = ranges,
+                            selected = allReserved,
+                            onToggle = null,   // read-only
+                            initialMonth = allReserved.minOrNull()?.let { YearMonth.from(it) }
+                                ?: ranges.minOfOrNull { it.first }?.let { YearMonth.from(it) }
+                                ?: YearMonth.now()
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        reserved.forEach { (location, days) ->
+                            Text(
+                                text = "Location ${location + 1}: ${locationName(campsite, location)}",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                text = if (days.isEmpty()) "Dates not recorded" else formatReservedDays(days),
+                                fontSize = 13.sp
+                            )
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        if (!isPast) {
+                            Spacer(Modifier.height(8.dp))
+                            Button(
+                                onClick = { confirmingCancel = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                    contentColor = MaterialTheme.colorScheme.onError
+                                )
+                            ) { Text("Cancel Reservation") }
+                        }
+                    }
+                }
+            }
+        },
+        // The ✕ closes it; the Cancel Reservation button is in the body
+        confirmButton = {}
+    )
+
+    // Cancelling locks the location(s) like declining does, so ask first
+    if (confirmingCancel) {
+        AlertDialog(
+            onDismissRequest = { confirmingCancel = false },
+            title = { Text("Cancel Reservation?") },
+            text = {
+                Text("Your reservation at $name will be cancelled. You won't be able to reserve these dates again.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmingCancel = false
+                    onCancelReservation()
+                }) { Text("Yes, Cancel", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingCancel = false }) { Text("Keep Reservation") }
+            }
+        )
+    }
+}
+
+/** Moves [campsiteID] from [entrant]'s Reserved Campsites to Past Campsites once every
+ *  reserved day is before [today]. Does nothing if no dates were saved (we can't tell when
+ *  that stay ends) or the campsite isn't on the Reserved list.
+ *  @return true if it was moved
+ *  Convo: https://claude.ai/share/2de68094-e44b-42b2-88e4-d040633c9b1f
+ */
+@RequiresApi(Build.VERSION_CODES.O)
+fun moveToPastIfStayEnded(
+    appState: AppState,
+    entrant: Entrant,
+    campsiteID: String,
+    reserved: Map<Int, List<LocalDate>>,
+    today: LocalDate = LocalDate.now()
+): Boolean {
+    if (entrant.getCampsiteLists()[RESERVED_CAMPSITES]?.contains(campsiteID) != true) return false
+    val lastDay = reserved.values.flatten().maxOrNull() ?: return false
+    if (!lastDay.isBefore(today)) return false
+    appState.entrants.moveEntrantCampsite(entrant, RESERVED_CAMPSITES, PAST_CAMPSITES, campsiteID)
+    return true
+}
+
+/** Reserved days as text, with back-to-back days joined: "Dec 3 – 5, Dec 9"
+ * Convo: https://claude.ai/share/2de68094-e44b-42b2-88e4-d040633c9b1f */
+@RequiresApi(Build.VERSION_CODES.O)
+fun formatReservedDays(days: List<LocalDate>): String {
+    val monthDay = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+    val runs = mutableListOf<MutableList<LocalDate>>()
+    days.sorted().forEach { day ->
+        val last = runs.lastOrNull()
+        if (last != null && last.last().plusDays(1) == day) last.add(day) else runs.add(mutableListOf(day))
+    }
+    return runs.joinToString(", ") { run ->
+        val first = run.first().format(monthDay)
+        when {
+            run.size == 1 -> first
+            run.first().month == run.last().month -> "$first – ${run.last().dayOfMonth}"
+            else -> "$first – ${run.last().format(monthDay)}"
         }
     }
 }

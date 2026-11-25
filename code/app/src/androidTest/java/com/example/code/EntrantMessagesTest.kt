@@ -148,6 +148,12 @@ class EntrantMessagesTest {
             if (m.messageID.isBlank()) m.messageID = java.util.UUID.randomUUID().toString()
             messages.add(m)
         }
+        // "Change Dates" overwrites the confirmed message (same messageID) with the new dates
+        every { chat.updateMessage(any()) } answers {
+            val m = firstArg<ChatMessage>()
+            val i = messages.indexOfFirst { it.messageID == m.messageID }
+            if (i != -1) messages[i] = m else messages.add(m)
+        }
         every { chat.conversation(any(), any()) } answers {
             messages.filter { it.campsiteID == firstArg<String>() && it.entrantID == secondArg<String>() }
                 .sortedBy { it.sentAt }

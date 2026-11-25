@@ -28,6 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import com.example.code.ui.theme.Purple40
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -258,6 +260,17 @@ fun ProfileScreen(
                 navController.navigate("loginScreen") {
                     popUpTo(0) { inclusive = true }
                 }
+            },
+            onLogout = {
+                showEditDialog = false
+                appState.userID = null
+                appState.role = null
+                // Forget the saved ID so the app doesn't log straight back in on restart
+                // (same as the campsite owner's Log Out)
+                DeviceIdentity.clearEntrantId(context)
+                navController.navigate("loginScreen") {
+                    popUpTo(0) { inclusive = true }
+                }
             }
         )
     }
@@ -359,7 +372,8 @@ fun EditProfileDialog(
         profileImage: String,
         wantsNotifications: Boolean
     ) -> Unit,
-    onDeleteProfile: () -> Unit
+    onDeleteProfile: () -> Unit,
+    onLogout: () -> Unit
 ) {
     // Draft state: edits only get committed when Save is pressed
     var name by remember { mutableStateOf(entrant.name) }
@@ -537,6 +551,16 @@ fun EditProfileDialog(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Delete Profile") }
+
+                // Log out (keeps the profile, goes back to the login screen)
+                Button(
+                    onClick = onLogout,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Purple40,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Log Out") }
             }
         },
         confirmButton = {

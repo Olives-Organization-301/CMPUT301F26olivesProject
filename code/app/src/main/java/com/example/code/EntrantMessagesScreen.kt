@@ -44,6 +44,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -131,14 +133,9 @@ fun EntrantMessagesScreen(
             onClose = { navController.popBackStack() }
         )
     } else {
-<<<<<<< Updated upstream
-        // Phone back button returns to the list instead of leaving the screen
         // Open a Chat between Entrant and Campsite Owner
-        BackHandler { openCampsiteID = null }
-=======
         // Phone back button: back to the list, or to the previous screen if opened straight into this chat
         BackHandler { closeChat() }
->>>>>>> Stashed changes
         ChatThread(
             appState = appState,
             campsiteID = openID,
@@ -249,9 +246,11 @@ private fun ChatThread(
     var messageText by remember { mutableStateOf("") }
     // Location whose Select Dates calendar is open (null = closed)
     var reservingLocation by remember { mutableStateOf<Int?>(null) }
-    // Days picked per location
-    // TODO: save these to Firestore (nothing is stored yet)
+    // Days picked per location in this session; anything not picked here falls back to the
+    // dates saved on the RESERVATION_CONFIRMED message (see reservedDates in Lottery.kt)
     val pickedDates = remember(campsiteID) { mutableStateMapOf<Int, List<LocalDate>>() }
+    val savedDates = reservedDates(messages)
+    val datesFor = { location: Int -> pickedDates[location] ?: savedDates[location].orEmpty() }
 
     // Keep the newest message in view
     val listState = rememberLazyListState()
@@ -303,7 +302,7 @@ private fun ChatThread(
                 ) {
                     // Winning message: button to pick dates for that location
                     if (message.type == LOTTERY_WON && message.locationIndex >= 0) {
-                        val picked = pickedDates[message.locationIndex].orEmpty()
+                        val picked = datesFor(message.locationIndex)
                         val status = reservationStatus(messages, message.locationIndex)
                         if (status == RESERVATION_DECLINED) {
                             // Declined: no new reservation can be made for this location
@@ -365,13 +364,13 @@ private fun ChatThread(
         ReserveDatesDialog(
             campsite = site,
             title = "Select Dates: Location ${location + 1}",
-            initiallySelected = pickedDates[location].orEmpty().toSet(),
+            initiallySelected = datesFor(location).toSet(),
             onDismiss = { reservingLocation = null },
             onConfirm = { dates ->
                 pickedDates[location] = dates
                 reservingLocation = null
                 // Message + moves the campsite into the entrant's Reserved Campsites list
-                confirmReservation(appState, site, entrant, entrantID, location)
+                confirmReservation(appState, site, entrant, entrantID, location, dates)
             },
             onDecline = {
                 pickedDates.remove(location)
@@ -524,6 +523,7 @@ fun ReserveDatesDialog(
 
 /** Same month calendar as AvailableDatesCalendar (CampsiteDetails), but available days can be
  *  tapped to select them. Selected days get a filled circle.
+ *  Pass onToggle = null for a read-only calendar (e.g. showing already reserved days).
  *  Each day has the test tag "reserveDay_<yyyy-MM-dd>".
  */
 @RequiresApi(Build.VERSION_CODES.O)
@@ -531,7 +531,7 @@ fun ReserveDatesDialog(
 fun SelectableDatesCalendar(
     ranges: List<Pair<LocalDateTime, LocalDateTime>>,
     selected: Set<LocalDate>,
-    onToggle: (LocalDate) -> Unit,
+    onToggle: ((LocalDate) -> Unit)?,
     modifier: Modifier = Modifier,
     initialMonth: YearMonth = ranges.minOfOrNull { it.first }?.let { YearMonth.from(it) } ?: YearMonth.now()
 ) {
@@ -602,7 +602,7 @@ private fun SelectableCalendarDay(
     date: LocalDate,
     ranges: List<Pair<LocalDateTime, LocalDateTime>>,
     isSelected: Boolean,
-    onToggle: (LocalDate) -> Unit,
+    onToggle: ((LocalDate) -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val available = isDateAvailable(date, ranges)
@@ -622,8 +622,9 @@ private fun SelectableCalendarDay(
             .height(40.dp)
             .padding(vertical = 2.dp)
             .then(if (available) Modifier.background(CalendarHighlight, band) else Modifier)
-            .then(if (available) Modifier.clickable { onToggle(date) } else Modifier)
-            .testTag("reserveDay_$date"),
+            .then(if (available && onToggle != null) Modifier.clickable { onToggle(date) } else Modifier)
+            .testTag("reserveDay_$date")
+            .semantics { selected = isSelected },   // tests: assertIsSelected()
         contentAlignment = Alignment.Center
     ) {
         // Filled circle behind the number when selected

@@ -85,7 +85,7 @@ fun MainSearchScreen(
         campsiteDatabase
             .asSequence()
             .filter { filters.matches(it) }
-            .map { it to levenshteinDist(searchString, it.getName()) }
+            .map { it to searchScore(searchString, it.getName()) }
             .sortedBy { (_, dist) -> dist }
             .take(100)
             .map { (campsite, _) -> campsite }
@@ -221,6 +221,26 @@ fun MainSearchScreen(
                 Text("Account", maxLines = 1)
             }
         }
+    }
+}
+
+/**
+ * How well [name] matches the search box (lower = better), used to sort the campsites.
+ * Plain Levenshtein against the whole name punished long names: "Banff" was closer to
+ * "Zion Canyon" (9) than to "Banff National Park" (14). So:
+ *  - a name that contains the search (ignoring case) scores 0
+ *  - otherwise it's the Levenshtein distance to the closest same-length stretch of the name,
+ *    so a typo ("Banf", "Jaspr") still ranks the right campsite first
+ *  - an empty search scores 0 for everything (keeps the original order)
+ */
+fun searchScore(query: String, name: String): Int {
+    val q = query.trim().lowercase()
+    if (q.isEmpty()) return 0
+    val n = name.lowercase()
+    if (n.contains(q)) return 0
+    if (n.length <= q.length) return levenshteinDist(q, n)
+    return (0..n.length - q.length).minOf { start ->
+        levenshteinDist(q, n.substring(start, start + q.length))
     }
 }
 
