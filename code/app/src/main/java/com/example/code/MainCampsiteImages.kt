@@ -40,6 +40,7 @@ import java.io.IOException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.core.graphics.scale
 
 internal fun Campsite?.thumbnailPhoto(): String? =
     this?.getThumbnailImage()?.takeIf { it.isNotBlank() } ?: this?.getDetailsImage()
@@ -51,6 +52,14 @@ private const val MaxPhotoDimension = 1280
 // Leave room in the campsite document for both image fields and campsite data.
 private const val MaxPhotoBytes = 256 * 1024
 
+/**
+ * Date: Nov 20, 2026
+ * Adding Image, extra widgets and other stuff comes here
+ * Conversation: https://claude.ai/share/e282e67a-f3db-4225-b23d-1cadc614a63f
+ *
+ * @param resolver Image Source
+ * @param uri
+ */
 internal fun readCampsitePhoto(resolver: ContentResolver, uri: Uri): String? {
     val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
@@ -79,18 +88,26 @@ internal fun readCampsitePhoto(resolver: ContentResolver, uri: Uri): String? {
     }
 }
 
+/** Put Campsite Photo to Campsite Details
+ * Date: Nov 20, 2026
+ * Adding Image, extra widgets and other stuff comes here
+ * Conversation: https://claude.ai/share/e282e67a-f3db-4225-b23d-1cadc614a63f
+ *
+ * @param bitmap Image Bitmap
+ */
 internal fun encodeCampsitePhoto(bitmap: Bitmap): String? {
+    // screen dimanstions & Scaling
     val longestSide = maxOf(bitmap.width, bitmap.height)
     val scaled = if (longestSide > MaxPhotoDimension) {
-        Bitmap.createScaledBitmap(
-            bitmap,
+        bitmap.scale(
             (bitmap.width.toLong() * MaxPhotoDimension / longestSide).toInt().coerceAtLeast(1),
-            (bitmap.height.toLong() * MaxPhotoDimension / longestSide).toInt().coerceAtLeast(1),
-            true
+            (bitmap.height.toLong() * MaxPhotoDimension / longestSide).toInt().coerceAtLeast(1)
         )
     } else {
         bitmap
     }
+
+    // scale quality for loop
     val output = ByteArrayOutputStream()
     for (quality in 85 downTo 25 step 15) {
         output.reset()
@@ -103,6 +120,14 @@ internal fun encodeCampsitePhoto(bitmap: Bitmap): String? {
     return null
 }
 
+/**
+ * Remember which photo they used
+ * Date: Nov 20, 2026
+ * Adding Image, extra widgets and other stuff comes here
+ * Conversation: https://claude.ai/share/e282e67a-f3db-4225-b23d-1cadc614a63f
+ *
+ * @param onPhoto Lambda that
+ */
 @Composable
 internal fun rememberPhotoPicker(onPhoto: (String) -> Unit): PhotoPicker {
     val context = LocalContext.current

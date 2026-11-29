@@ -20,6 +20,8 @@ THIS CODE WAS IMPLEMENTED BY GOOGLE GEMINI 11-06-2026, WITH THE PROMPT
 lottery system for a certain period of time. Such a lottery will allow
 for customers/entrants to join a "waiting list" for one week. The owner
 can spectate this waiting list until its expiry."
+
+Dummy Object used to contain Campsite for Campsite main screen before depreciated
  */
 data class WaitlistEntrant( // contents of the waitingList
     val id: String,
@@ -34,6 +36,10 @@ data class WaitlistEntrant( // contents of the waitingList
  *  Prompt: "US 02.01.02 As a campsite owner, I want to provide campsite details including
  *  name, location, description (amenities), maximum occupancy, map location, optional image, and tags."
  *  Implemented with Android Studio AI Agent.
+ *
+ *  Preview Class
+ *
+ *  Dummy Object used to contain Campsite for Campsite main screen before depreciated
  */
 data class PreviewCampsite(
     val name: String,

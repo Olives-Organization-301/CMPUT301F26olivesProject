@@ -1,6 +1,8 @@
 package com.example.code
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.provider.Settings
 import java.util.UUID
 
 /**
@@ -12,6 +14,31 @@ import java.util.UUID
 object DeviceIdentity {
     private const val PREFERENCES_NAME = "device_identity"
     private const val USER_ID_KEY = "entrant_id"
+    private const val DEVICE_ID_KEY = "device_id"
+
+    /**
+     * This phone's device ID, used as the email AND username of a "Sign up with Device ID"
+     * account, so logging in with the Device ID is just an email lookup.
+     * Uses Android's ANDROID_ID (stays the same for this app on this phone/emulator until it's
+     * factory reset or the emulator's data is wiped). If the phone doesn't give one, falls back to
+     * an ID saved for this install (kept apart from entrant_id, which changes on every login).
+     */
+    @SuppressLint("HardwareIds") // We want a hardware-scoped ID here; it's the whole point
+    fun deviceID(context: Context): String {
+        val androidID = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+        if (!androidID.isNullOrBlank()) return androidID.trim().lowercase()
+
+        val preferences = context.applicationContext
+            .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        return preferences.getString(DEVICE_ID_KEY, null) ?: UUID.randomUUID().toString()
+            .also { generatedId ->
+                preferences.edit().putString(DEVICE_ID_KEY, generatedId).apply()
+            }
+    }
+
+    /** True if [email] is this phone's device ID, i.e. the account was made with "Sign up with Device ID" */
+    fun isDeviceAccount(context: Context, email: String): Boolean =
+        email.isNotBlank() && email.trim().lowercase() == deviceID(context)
 
     fun getOrCreate(context: Context): String {
         val preferences = context.applicationContext

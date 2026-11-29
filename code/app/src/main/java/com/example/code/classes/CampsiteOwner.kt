@@ -5,6 +5,15 @@ import androidx.annotation.RequiresApi
 import com.example.code.DatabaseCampsites
 
 /** CampsiteOwner Class used to represent the campsite Owner Actor
+ * @param username              username for User
+ * @param email                 Email for User
+ * @param userID                userID for identifying with User ID
+ * @param phoneNumber           Phone number to store owner with
+ * @param description           Profile Description
+ * @param name                  Given Name
+ * @param dateOfBirth           Birthday
+ * @param wantsNotifications    Boolean to see if they want notifications
+ * @param profileImage          String to add Username
  */
 class CampsiteOwner(
     username: String = "",

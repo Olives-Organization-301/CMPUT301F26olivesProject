@@ -210,6 +210,7 @@ class EntrantProfileTest {
         composeTestRule.onNodeWithText("Booked stay dates unavailable").assertIsDisplayed()
     }
 
+    // US 01.11.01
     @Test
     fun viewPolicyTest() {
         val john = johnDoe()
@@ -241,6 +242,7 @@ class EntrantProfileTest {
         composeTestRule.onNodeWithText("John Doe").assertIsDisplayed()
     }
 
+    // US 01.07.03
     @Test
     fun editProfileTest() {
         val john = johnDoe()
@@ -302,6 +304,7 @@ class EntrantProfileTest {
         assertEquals("jsmith", jane.username)
     }
 
+    // US 01.08.01
     @Test
     fun deleteProfileTest() {
         val john = johnDoe()

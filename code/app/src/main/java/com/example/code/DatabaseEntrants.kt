@@ -14,8 +14,13 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.firestore
 
 /** Database of Entrants, representing the Entrants' screens
+ * @param db connect to Firebase API
  */
 class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
+
+    /**
+     *
+     */
     private val entrantsRef = db.collection("Entrants")
     private val _entrants = mutableStateListOf<Entrant>()
 

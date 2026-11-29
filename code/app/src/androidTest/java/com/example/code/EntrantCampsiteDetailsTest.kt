@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.navigation.compose.rememberNavController
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -147,6 +148,7 @@ class EntrantCampsiteDetailsTest {
         addCampsite("Past_Campsites", "c_4")
     }
 
+    // Test mock object initialization
     private fun testSite(
         id: String,
         name: String,
@@ -165,6 +167,7 @@ class EntrantCampsiteDetailsTest {
         lotteryEndDate = lotteryStart.plusDays(5)
     )
 
+    // Make mock objects
     private fun allCampsites(): List<Campsite> {
         val now = LocalDateTime.now()
         return listOf(
@@ -276,8 +279,9 @@ class EntrantCampsiteDetailsTest {
 
     // ---------- Tests ----------
 
+    //
     @Test
-    fun upcomingRegistrationShowsTheOpeningDateAndCannotBeJoined() {
+    fun upcomingLotteryShowsTheOpeningDateAndCanJoinTheWaitingList() {
         val opens = lotteryNow().plusDays(1)
         val site = testSite("upcoming", "Banff Upcoming", "Canada", opens, scheduled = true)
         val user = userTest()
@@ -285,9 +289,9 @@ class EntrantCampsiteDetailsTest {
         startApp(state)
         openCampsite("Banff", site.getName())
 
-        composeTestRule.onNodeWithText("Registration not open").assertIsNotEnabled()
-        composeTestRule.onNodeWithText("Registration opens ${opens.toLocalDate()} (Alberta time)").assertIsDisplayed()
-        verify(exactly = 0) { state.campsites.addToWaitingList(site, any(), any()) }
+        // Before the lottery opens you join the Waiting List (it moves to Active once it opens)
+        composeTestRule.onNodeWithText("Join Waiting List").assertIsEnabled()
+        composeTestRule.onNodeWithText("Lottery opens ${opens.toLocalDate()} (Alberta time)").assertIsDisplayed()
     }
 
     @Test
@@ -349,6 +353,7 @@ class EntrantCampsiteDetailsTest {
     // Start App in Search Screen, navigate to that campsite
     // Join that campsite with the button, check if popup shows (Check if it's only that)
     // Go to ReservationList and check if it's on the waiting list
+    // US 01.02.01
     @Test
     fun joinCampsite() {
         val user = userTest()
@@ -394,6 +399,7 @@ class EntrantCampsiteDetailsTest {
     // Go to ReservationList and check if it's on the waiting list (Check if it's only that)
     // Go to Campsite Details again and leave, make sure popup exists
     // Go to reservation list to confirm removal
+    // US 01.02.01 (Check waiting list)
     @Test
     fun joinCampsiteLeaveInDetails() {
         val user = userTest()
@@ -457,6 +463,7 @@ class EntrantCampsiteDetailsTest {
     // Go to ReservationList and check if it's on the waiting list
     // Leave Campsite WaitingList in the reservation list
     // Go to Campsite details and check if it's "Join Campsite" again
+    // US 01.02.02
     @Test
     fun joinCampsiteLeaveInList() {
         val user = userTest()
@@ -701,6 +708,7 @@ class EntrantCampsiteDetailsTest {
     }
 
     // Test if you can join an active lottery if the assignment starts now
+    // US 01.02.
     @Test
     fun joinActiveLotteryOnLotteryDay() {
         val user = userTest()

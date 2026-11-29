@@ -6,7 +6,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
-import com.example.code.classes.PreviewCampsite
+import com.example.code.classes.Campsite
+import com.example.code.classes.Coordinates
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -57,15 +58,14 @@ class CampsiteOwnerRulesTest {
 
     @Test
     fun editingCampsiteUsesItsPublishedRulesInsteadOfTheOwnerDefault() {
-        val existing = PreviewCampsite(
+        val existing = Campsite(
             name = "Cedar Lake",
-            location = "Edmonton",
-            startMillis = null,
-            endMillis = null,
-            startMillisRegis = null,
-            endMillisRegis = null,
-            rules = listOf("No campfires")
-        )
+            ownerID = "owner_1",
+            campsiteID = "c_1",
+            maxOccupancy = mutableListOf(4),
+            price = 50.0f,
+            coordinates = mutableListOf(Coordinates("Canada", "", "Edmonton", "Edmonton"))
+        ).apply { setRules(listOf("No campfires")) }
         openForm(initial = existing, defaultRules = listOf("Pack out trash"))
         openRulesEditor("Edit rules and policies")
         compose.onNodeWithText("No campfires").assertExists()
@@ -79,14 +79,14 @@ class CampsiteOwnerRulesTest {
         }
     }
 
-    private fun openForm(initial: PreviewCampsite? = null, defaultRules: List<String> = emptyList()) {
+    private fun openForm(initial: Campsite? = null, defaultRules: List<String> = emptyList()) {
         compose.setContent {
             AddEditCampsite(
                 title = if (initial == null) "Add Campsite" else "Edit Campsite",
                 initial = initial,
                 onDismiss = {},
                 defaultRules = defaultRules,
-                onSave = { savedRules = it.rules }
+                onSave = { savedRules = it.getRules() }
             )
         }
     }
