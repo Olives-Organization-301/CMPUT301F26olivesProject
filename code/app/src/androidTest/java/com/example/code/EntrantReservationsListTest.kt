@@ -1,18 +1,35 @@
 package com.example.code
 
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
+import android.os.Build
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.example.code.classes.AppState
 import com.example.code.classes.Campsite
+import com.example.code.classes.ChatMessage
 import com.example.code.classes.Coordinates
 import com.example.code.classes.Entrant
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -96,7 +113,11 @@ class EntrantReservationsListTest {
      *   entrant's lists (e.g. reserving a spot moves it into Reserved_Campsites)
      * - userID is set to loggedIn's ID, as if they had just logged in
      */
-    private fun fakeAppState(entrantList: List<Entrant>, loggedIn: Entrant): AppState {
+    private fun fakeAppState(
+        entrantList: List<Entrant>,
+        loggedIn: Entrant,
+        chat: DatabaseChat? = null
+    ): AppState {
         val entrants = mockk<DatabaseEntrants>(relaxed = true)
         every { entrants.entrants } returns entrantList
         every { entrants.searchEntrants(any(), any()) } answers {
@@ -117,6 +138,9 @@ class EntrantReservationsListTest {
             e.addCampsite(secondArg(), thirdArg())
             arg<(Boolean) -> Unit>(3)(true)
         }
+        every { entrants.removeEntrantCampsite(any(), any(), any()) } answers {
+            firstArg<Entrant>().removeCampsite(secondArg(), thirdArg())
+        }
 
         val campsites = mockk<DatabaseCampsites>(relaxed = true)
         every { campsites.campsites } returns allSites
@@ -125,16 +149,93 @@ class EntrantReservationsListTest {
             secondArg<(Campsite?) -> Unit>()(allSites.find { it.campsiteID == id })
         }
 
-        val appState = AppState(
+        val appState = if (chat == null) AppState(
             admins = mockk(relaxed = true),
             owners = mockk(relaxed = true),
             campsites = campsites,
             entrants = entrants,
             alerts = mockk(relaxed = true)
+        ) else AppState(
+            admins = mockk(relaxed = true),
+            owners = mockk(relaxed = true),
+            campsites = campsites,
+            entrants = entrants,
+            alerts = mockk(relaxed = true),
+            chat = chat
         )
         appState.userID = loggedIn.getUserID()
         return appState
     }
+
+    // ---------- Leaving a reservation: phone notifications + chat messages ----------
+
+    private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private val notificationManager get() = context.getSystemService(NotificationManager::class.java)
+
+    @Before
+    fun allowNotifications() {
+        // Android 13+: grant the permission the profile settings would normally ask for
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            InstrumentationRegistry.getInstrumentation().uiAutomation
+                .grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        }
+        notificationManager.cancelAll()
+    }
+
+    @After
+    fun clearNotifications() {
+        notificationManager.cancelAll()
+    }
+
+    /** Titles + texts of the notifications the phone is showing for this app */
+    private fun postedNotifications(): List<Pair<String, String>> =
+        notificationManager.activeNotifications
+            // Android bundles 4+ notifications under a summary; only count the real ones
+            .filter { (it.notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0 }
+            .mapNotNull { sbn ->
+                val extras = sbn.notification.extras
+                val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: return@mapNotNull null
+                title to extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+            }
+
+    /** A chat whose messages live in a plain list, so the screens and the test both see them */
+    private fun fakeChat(messages: MutableList<ChatMessage>): DatabaseChat {
+        val chat = mockk<DatabaseChat>(relaxed = true)
+        every { chat.messages } returns messages
+        every { chat.addMessage(any()) } answers {
+            val m = firstArg<ChatMessage>()
+            if (m.messageID.isBlank()) m.messageID = java.util.UUID.randomUUID().toString()
+            messages.add(m)
+        }
+        every { chat.conversation(any(), any()) } answers {
+            messages.filter { it.campsiteID == firstArg<String>() && it.entrantID == secondArg<String>() }
+                .sortedBy { it.sentAt }
+        }
+        every { chat.conversationsFor(any()) } answers {
+            messages.filter { it.entrantID == firstArg<String>() }
+                .groupBy { it.campsiteID }
+                .mapValues { (_, msgs) -> msgs.sortedBy { it.sentAt } }
+        }
+        return chat
+    }
+
+    /** Automated message from [site] to e_1 about location 1 */
+    private fun automated(site: Campsite, type: String, text: String, sentAt: Long, stayDates: List<String> = emptyList()) =
+        ChatMessage(
+            messageID = "${type}_${site.campsiteID}",
+            campsiteID = site.campsiteID,
+            campsiteName = site.getName(),
+            sender = site.getName(),
+            text = text,
+            fromOwner = true,
+            entrantID = "e_1",
+            ownerID = site.getOwnerID(),
+            automated = true,
+            type = type,
+            locationIndex = 0,
+            sentAt = sentAt,
+            stayDates = stayDates
+        )
 
     private fun openReservations(
         loggedIn: Entrant,
@@ -171,6 +272,7 @@ class EntrantReservationsListTest {
         composeTestRule.onNodeWithText(site.campsiteID).assertDoesNotExist()
     }
 
+    // US 01.06.01
     @Test
     fun viewActiveCampsites() {
         openReservations(entrantExample(), listOf(entrantExample2()))
@@ -189,6 +291,7 @@ class EntrantReservationsListTest {
         assertCardNotShown(c6)
     }
 
+    // US 01.06.02
     @Test
     fun viewPastCampsites() {
         openReservations(entrantExample(), listOf(entrantExample2()))
@@ -208,6 +311,7 @@ class EntrantReservationsListTest {
         assertCardNotShown(c6)
     }
 
+    // Extra test to see if they're not colliding
     @Test
     fun disjointCampsiteNotShown() {
         openReservations(entrantExample(), listOf(entrantExample2()))
@@ -222,6 +326,7 @@ class EntrantReservationsListTest {
         assertCardNotShown(c6)
     }
 
+    // Extra test so entrant sees their own list
     @Test
     fun secondEntrantSeesOwnLists() {
         openReservations(entrantExample2(), listOf(entrantExample()))
@@ -265,5 +370,132 @@ class EntrantReservationsListTest {
         composeTestRule.onNodeWithText(c1.getName()).assertDoesNotExist()
         assertCardShown(c2)
         assertCardShown(c3)
+    }
+
+    // John won Banff (c_1). From the Reservations list he opens Banff's chat, reserves Dec 11-12,
+    // then comes back and leaves that reservation with the card's ✕.
+    // Each step sends an automated chat message AND a phone notification:
+    //   reserving -> "Reservation confirmed for Banff National Park"
+    //   leaving   -> "Reservation declined for Banff National Park" ("You cancelled your reservation...")
+    // US 01.07.01 (leave reservation), US 01.07.02 (get notified)
+    // November 28th 2026, Claude Opus 5.5 "can you write a test for leaving a reservation via
+    // EntrantReservationsListTest? Make sure a notification in the phone emulator is sent and a
+    // message as well" / "I want it to reserve a date and then cancel it, and then get a notification"
+    // prompt: https://claude.ai/share/e5566799-ec14-41ff-8dea-3ac3b47d85b1
+    @Test
+    fun reserveThenCancelSendsNotificationsAndMessages() {
+        val john = entrantExample()   // Banff (c_1) is on his Active Campsites
+        c1.setVacationStartTimes(listOf(
+            LocalDateTime.of(2026, 12, 10, 0, 0) to LocalDateTime.of(2026, 12, 14, 0, 0)
+        ))
+
+        // He won location 1 at Banff (the automated message the lottery sends)
+        val messages = mutableStateListOf(
+            automated(c1, LOTTERY_WON, "Congratulations! You won a place in location 1 at ${c1.getName()}.",
+                System.currentTimeMillis() - 1_000)
+        )
+        val chat = fakeChat(messages)
+        val appState = fakeAppState(listOf(john, entrantExample2()), john, chat).apply { role = "entrant" }
+        // Saving a reservation: same as the real confirmStay (message only if the dates changed + move lists)
+        every { appState.entrants.confirmStay(any(), any(), any(), any()) } answers {
+            val entrant = firstArg<Entrant>()
+            val message = secondArg<ChatMessage>()
+            val latest = latestReservation(chat.conversation(message.campsiteID, message.entrantID), message.locationIndex)
+            if (latest?.stayDates != message.stayDates) chat.addMessage(message.copy(rulesAcknowledged = true))
+            entrant.removeCampsite(ACTIVE_CAMPSITES, message.campsiteID)
+            entrant.removeCampsite(WAITING_LIST, message.campsiteID)
+            entrant.addCampsite(RESERVED_CAMPSITES, message.campsiteID)
+            arg<(Boolean) -> Unit>(3)(true)
+        }
+
+        lateinit var nav: NavHostController
+        composeTestRule.setContent {
+            // Same as MainActivity: posts the phone notifications for automated messages
+            LotteryNotificationEffect(appState)
+            nav = rememberNavController()
+            CampsiteNavController(appState, startDestination = "reservationsListScreen", navController = nav)
+        }
+        composeTestRule.waitForIdle()
+
+        // ---------- 1. Reserve Dec 11-12 ----------
+        assertCardShown(c1)
+        // Banff is the first card on Active Campsites: open its chat with the card's 💬
+        composeTestRule.onAllNodesWithContentDescription("Message campsite")[0].performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Select Dates").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Select Dates: Location 1").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("reserveDay_2026-12-11").performClick()
+        composeTestRule.onNodeWithTag("reserveDay_2026-12-12").performClick()
+        composeTestRule.onNodeWithText("2 day(s) selected").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Confirm reservation").performClick()
+        composeTestRule.onNodeWithText("Agree").performClick()
+        composeTestRule.waitForIdle()
+
+        // Message: the confirmation is in the chat, with the dates he picked
+        val reservedText = "You reserved spots for location 1 for ${c1.getName()}"
+        composeTestRule.onNodeWithText(reservedText).assertIsDisplayed()
+        assertEquals(listOf("2026-12-11", "2026-12-12"),
+            latestReservation(messages, 0)?.takeIf { it.type == RESERVATION_CONFIRMED }?.stayDates)
+        assertTrue("c_1" in john.getCampsiteLists()[RESERVED_CAMPSITES].orEmpty())
+
+        // Notification: "Reservation confirmed"
+        val confirmedTitle = "Reservation confirmed for ${c1.getName()}"
+        composeTestRule.waitUntil(timeoutMillis = 5_000) { postedNotifications().any { it.first == confirmedTitle } }
+        assertEquals(listOf(reservedText), postedNotifications().filter { it.first == confirmedTitle }.map { it.second })
+
+        // ---------- 2. Cancel it from the Reservations list ----------
+        // Back from a chat opened with 💬 returns to the Reservations list
+        composeTestRule.onNodeWithText("‹ Back").performClick()
+        composeTestRule.waitForIdle()
+        selectList("Reserved Campsites")
+        assertCardShown(c1)
+
+        // The card's ✕ (the first ✕ on screen closes the whole list)
+        composeTestRule.onAllNodesWithText("✕")[1].performClick()
+        composeTestRule.waitForIdle()
+
+        // Off the list, on screen and in John's lists
+        composeTestRule.onNodeWithText(c1.getName()).assertDoesNotExist()
+        assertFalse("c_1" in john.getCampsiteLists()[RESERVED_CAMPSITES].orEmpty())
+
+        // Message: one automated cancellation for location 1, now the latest decision
+        // (so the owner sees it as cancelled and Dec 11-12 are free again)
+        val cancelText = "You cancelled your reservation for ${c1.getName()} in Canada"
+        verify(exactly = 1) {
+            chat.addMessage(match {
+                it.type == RESERVATION_DECLINED && it.automated && it.locationIndex == 0 &&
+                    it.campsiteID == "c_1" && it.entrantID == "e_1" && it.ownerID == "owner_1" &&
+                    it.text == cancelText
+            })
+        }
+        assertEquals(RESERVATION_DECLINED, reservationStatus(messages, 0))
+
+        // Notification: "Reservation declined", with the cancellation as its text
+        val declinedTitle = "Reservation declined for ${c1.getName()}"
+        composeTestRule.waitUntil(timeoutMillis = 5_000) { postedNotifications().any { it.first == declinedTitle } }
+        assertEquals(listOf(cancelText), postedNotifications().filter { it.first == declinedTitle }.map { it.second })
+        // The confirmation notification is still there too: one of each
+        assertEquals(1, postedNotifications().count { it.first == confirmedTitle })
+
+        // Not moved back to Active Campsites either
+        selectList("Active Campsites")
+        composeTestRule.onNodeWithText(c1.getName()).assertDoesNotExist()
+
+        // ---------- 3. Check Messages ----------
+        // Banff has no card left, so open its chat from the Messages list
+        // (no button goes from the Reservations list to Messages, so navigate directly)
+        composeTestRule.runOnUiThread { nav.navigate("entrantMessages") }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(c1.getName()).performClick()
+        composeTestRule.waitForIdle()
+
+        // The chat shows the reservation, then the cancellation, and location 1 can't be reserved again
+        composeTestRule.onNodeWithText(reservedText).assertIsDisplayed()
+        composeTestRule.onNodeWithText(cancelText).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Reservation Declined").assertIsNotEnabled()
+        val chatOrder = chat.conversation("c_1", "e_1").map { it.type }
+        assertEquals(listOf(LOTTERY_WON, RESERVATION_CONFIRMED, RESERVATION_DECLINED), chatOrder)
     }
 }

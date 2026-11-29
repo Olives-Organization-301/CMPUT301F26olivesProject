@@ -94,6 +94,9 @@ import com.google.zxing.common.HybridBinarizer
  * Conversation: https://claude.ai/share/b857df9c-812a-4adb-b696-38a5266149f7
  * Prompt: "Can you integrate the profile with the backend?"
  * Conversation: https://claude.ai/share/b0990579-fe55-4946-828d-1830efc58118
+ *
+ *  @param navController control screen switching
+ *  @param appState app state
  */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
@@ -180,7 +183,9 @@ fun ProfileScreen(
                 Text(entrant?.name?.ifBlank { "No name set" } ?: "Loading…")
                 Text("@${entrant?.username ?: ""}")
                 Text(entrant?.dateOfBirth?.ifBlank { "No date of birth" } ?: "")
-                Text(entrant?.email ?: "")
+                // A "Sign up with Device ID" account's email is just the device ID, so label it instead
+                val email = entrant?.email.orEmpty()
+                Text(if (DeviceIdentity.isDeviceAccount(context, email)) "Signed up via Device ID" else email)
                 Text(entrant?.phoneNumber?.ifBlank { "No phone number" } ?: "")
             }
 
@@ -449,7 +454,7 @@ private fun PolicySection(title: String, body: String) {
 
 /** Use separate popup to Edit the File
  * I Used Sonnet 5.0 in Order to separate the filter settings
- * Prompt: "Can you make ?"
+ * Prompt: "Can you make the edit profile dialgoue?"
  * Conversation: https://claude.ai/share/b0990579-fe55-4946-828d-1830efc58118
  */
 @Composable

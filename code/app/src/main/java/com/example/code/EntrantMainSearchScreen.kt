@@ -4,6 +4,8 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -88,7 +90,10 @@ fun MainSearchScreen(
     val visibleCampsites = remember(campsiteDatabase.toList(), searchString, filters, sharedByID) {
         campsiteDatabase
             .asSequence()
-            .filter { filters.matches(it, sharedByID[it.sharedLotteryID]?.opens ?: it.getStartDate()) }
+            .filter {
+                val shared = sharedByID[it.sharedLotteryID]
+                filters.matches(it, shared?.opens ?: it.getStartDate(), shared?.closes ?: it.getEndDate())
+            }
             .map { it to levenshteinDist(searchString, it.getName()) }
             .sortedBy { (_, dist) -> dist }
             .take(100)
@@ -295,31 +300,51 @@ fun FilterSettingsDialog(
     onDismiss: () -> Unit
 ) {
     var dateText by remember { mutableStateOf(initial.fromDate?.toString() ?: "") }
+    var endDateText by remember { mutableStateOf(initial.toDate?.toString() ?: "") }
     var country by remember { mutableStateOf(initial.country) }
     var minText by remember { mutableStateOf(initial.minGuests?.toString() ?: "") }
     var maxText by remember { mutableStateOf(initial.maxGuests?.toString() ?: "") }
 
     val parsedDate = runCatching { LocalDateTime.parse(dateText) }.getOrNull()
+    val parsedEndDate = runCatching { LocalDateTime.parse(endDateText) }.getOrNull()
     val min = minText.toIntOrNull()
     val max = maxText.toIntOrNull()
 
     val dateInvalid = dateText.isNotBlank() && parsedDate == null
+    val endDateInvalid = endDateText.isNotBlank() && parsedEndDate == null
+    // End date before the start date can never match anything
+    val dateRangeInvalid = parsedDate != null && parsedEndDate != null && parsedEndDate.isBefore(parsedDate)
     val rangeInvalid = min != null && max != null && min > max
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Change Filter Settings") },
         text = {
-            Column {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Text("Start date (ISO, UTC):")
                 TextField(
                     value = dateText,
                     onValueChange = { dateText = it },
                     label = { Text("e.g. 2026-11-05T00:00") },
-                    isError = dateInvalid,
+                    isError = dateInvalid || dateRangeInvalid,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
                 )
+
+                Spacer(Modifier.height(24.dp))
+
+                Text("End date (ISO, UTC):")
+                TextField(
+                    value = endDateText,
+                    onValueChange = { endDateText = it },
+                    label = { Text("e.g. 2026-11-30T23:59") },
+                    isError = endDateInvalid || dateRangeInvalid,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
+                )
+                if (dateRangeInvalid) {
+                    Text("End date must be after the start date", fontSize = 12.sp, color = Color.Red)
+                }
 
                 Spacer(Modifier.height(24.dp))
 
@@ -362,8 +387,8 @@ fun FilterSettingsDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = !dateInvalid && !rangeInvalid,
-                onClick = { onSave(SearchFilters(parsedDate, country.trim(), min, max)) }
+                enabled = !dateInvalid && !endDateInvalid && !dateRangeInvalid && !rangeInvalid,
+                onClick = { onSave(SearchFilters(parsedDate, country.trim(), min, max, parsedEndDate)) }
             ) { Text("Save") }
         },
         dismissButton = {

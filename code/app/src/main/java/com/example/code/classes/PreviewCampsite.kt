@@ -34,6 +34,8 @@ data class WaitlistEntrant( // contents of the waitingList
  *  Prompt: "US 02.01.02 As a campsite owner, I want to provide campsite details including
  *  name, location, description (amenities), maximum occupancy, map location, optional image, and tags."
  *  Implemented with Android Studio AI Agent.
+ *
+ *  Preview Class
  */
 data class PreviewCampsite(
     val name: String,

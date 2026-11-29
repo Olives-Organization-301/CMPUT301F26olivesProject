@@ -13,7 +13,14 @@ import com.example.code.DatabaseChat
 import com.example.code.DatabaseEntrants
 
 /** # App State
- *  Implementation of application state management.
+ *  How the App manages the Databases and current user; the main place
+ *  for Querying, and assessing who's in charge of the app.
+ *
+ *  @param admins   the database responsible for caching in admins
+ *  @param owners   the database responsible for caching in Campsites
+ *  @param entrants the database responsible for caching in Entrants
+ *  @param alerts   the database responsible for caching in Alerts (Emulator notifications)
+ *  @param chat     the database responsible for caching in the chats between Campsite owners and Entrants
  *
  *  Prototype was gained from a Conversation with Android Studio's agent
  *  Prompt: "Add DatabaseChat instance to AppState for real-time campsite owner messaging"
@@ -28,7 +35,10 @@ class AppState @RequiresApi(Build.VERSION_CODES.O) constructor(
     val chat: DatabaseChat = DatabaseChat()
 ) {
 
-    // State so screens/effects (e.g. lottery notifications) react to logging in and out
+    /** [userID]            - used to monitor who's using the screen
+     *  [role]              - monitor what role the user is
+     *  [viewingCampsiteID] - used to Monitor which campsite they're viewing for campsite details
+     */
     var userID: String? by mutableStateOf(null)
     var role: String? by mutableStateOf(null)
     var viewingCampsiteID: String? = null

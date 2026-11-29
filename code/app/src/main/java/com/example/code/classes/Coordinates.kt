@@ -7,6 +7,8 @@ package com.example.code.classes
  * @param city: The closest city to the campsite
  * @param region: The State, Province, Region the campsite belongs to
  * @param address: The Address of the Campsite
+ * @param latitude: Latitude of Campsite (Geographic coordinate system)
+ * @param longitude Longitude of campsite (Geographic coordinate system)
  *
  * Implementation of the map-location portion of US 02.01.02.
  * Prompt: "US 02.01.02 As a campsite owner, I want to provide campsite details including name,
@@ -34,6 +36,7 @@ class Coordinates(
         listOf(country, region, city).filter { it.isNotBlank() }.joinToString(", ")
 
     // Export coordinates as a Map
+    // Used for Database & Mock Object adaption
     fun toMap(): Map<String, Any?> = mapOf(
         "country" to country,
         "region" to region,

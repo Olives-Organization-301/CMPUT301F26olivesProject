@@ -457,7 +457,7 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
             val current = parseCampsiteDocument(snapshot, migrateLegacyFields = false)
                 ?: return@runTransaction false
             if (current.sharedLotteryID != null ||
-                registrationGate(current.getStartDate(), current.getEndDate(), current.isLotteryDrawn(), lotteryNow()) != WaitlistJoinResult.JOINED) {
+                waitlistGate(current.getStartDate(), current.getEndDate(), current.isLotteryDrawn(), lotteryNow()) != WaitlistJoinResult.JOINED) {
                 return@runTransaction false
             }
             val updates = mutableMapOf<String, Any>("waitingList" to FieldValue.arrayRemove(entrantID))

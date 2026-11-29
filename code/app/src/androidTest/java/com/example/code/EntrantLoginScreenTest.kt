@@ -72,4 +72,6 @@ class EntrantLoginScreenTest {
         composeTestRule.onNodeWithText("Campsite Owner Login").assertDoesNotExist()
         composeTestRule.onNodeWithText("Log in").assertExists()
     }
+
+
 }

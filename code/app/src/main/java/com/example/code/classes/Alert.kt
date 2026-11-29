@@ -2,6 +2,7 @@ package com.example.code.classes
 
 /**
  * Represents abstract notification/alert class
+ *
  */
 class Alert(
     var alertID: String = "",

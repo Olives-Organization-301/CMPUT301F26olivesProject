@@ -51,6 +51,7 @@ import java.time.LocalDate
  *
  * Not tested: the system photo picker itself (it's another app, outside Compose).
  * Conversation (All 4 functions underneath: https://claude.ai/share/6448aa90-1673-4617-9624-eac3afb21ef4)
+ * Used to complete US 01.12.01
  */
 @SdkSuppress(minSdkVersion = Build.VERSION_CODES.O)
 @RunWith(AndroidJUnit4::class)
