@@ -279,6 +279,9 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
     /** Cancel a solo reservation using server decisions and one atomic Firestore transaction.
      * Reading from the server avoids treating an unfinished chat snapshot as an empty booking.
      * If the profile changed while messages were loading, the caller can retry with fresh data.
+     *
+     * Prompt: "fix the bugs of the pr after merging, and then create a pr of the fixed with
+     * appropriate documentation"
      */
     internal fun cancelSoloReservation(
         entrant: Entrant,
