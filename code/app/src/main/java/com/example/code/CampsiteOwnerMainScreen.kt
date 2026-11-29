@@ -1449,12 +1449,55 @@ fun NotificationDialog(
     var showSentAlerts by remember { mutableStateOf(false) }
     val format = remember { SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()) }
 
-    fun CreateAlert(campsite: Campsite, owner: String, title: String, body: String){
-        for(entrantID in campsite.getWaitingList()){
+    // Everyone on this campsite's waitlist. Read the live Campsite (and its shared lottery,
+    // if it belongs to one), so people who joined after the owner screen loaded are included.
+    fun waitlistEntrantIDs(): List<String> {
+        val live = appState.campsites.campsites.firstOrNull { it.campsiteID == campsite.campsiteID } ?: campsite
+        val own = live.getWaitingList()
+        val shared = live.sharedLotteryID?.let { appState.campsites.sharedLotteries.find(it) }?.entrants.orEmpty()
+        return (own + shared).distinct()
+    }
+
+    // Records one Alert per entrant. The admin's notification log (AdminMainSearchScreen)
+    // reads these, so every alert an owner sends shows up there.
+    fun CreateAlert(entrantIDs: List<String>, owner: String, title: String, body: String) {
+        for (entrantID in entrantIDs) {
             val alertID = UUID.randomUUID()
             val newAlert = Alert(alertID.toString(), title, body, entrantID, owner)
             appState.alerts.addAlert(newAlert)
         }
+    }
+
+    // One ChatMessage per entrant, same as the entrant Messages screen expects
+    // (that's what entrants see, and what "View sent notifications" lists), plus an Alert for the admin log
+    // made by Gabe & Opus 5.5, Nov 28, 2026; Prompt: "Can you fix this merge conflict?
+    // conversation: https://claude.ai/share/e5566799-ec14-41ff-8dea-3ac3b47d85b1
+    fun sendToWaitlist(title: String, body: String): Int {
+        val entrantIDs = waitlistEntrantIDs()
+        if (entrantIDs.isEmpty()) return 0
+        val ownerID = appState.userID.orEmpty()
+        val now = System.currentTimeMillis()
+        val text = if (title.isBlank()) body.trim() else "${title.trim()}\n${body.trim()}"
+
+        entrantIDs.forEach { entrantID ->
+            appState.chat.addMessage(
+                ChatMessage(
+                    messageID = UUID.randomUUID().toString(),
+                    campsiteID = campsite.campsiteID,
+                    campsiteName = campsite.getName(),
+                    sender = ownerName,
+                    timestamp = Date(now).toString(),
+                    text = text,
+                    fromOwner = true,
+                    entrantID = entrantID,
+                    ownerID = ownerID,
+                    automated = false,
+                    type = MESSAGE_TEXT,
+                    sentAt = now
+                )
+            )
+        }
+        CreateAlert(entrantIDs, ownerName, title.trim().ifBlank { campsite.getName() }, body.trim())
         return entrantIDs.size
     }
 
