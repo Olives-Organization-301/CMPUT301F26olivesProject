@@ -1,3 +1,15 @@
+/**
+ * Campsite owner profile screens.
+ *
+ * [CampsiteOwnerProfileScreen]      Displays the signed-in owner's profile and profile
+ *                                   management actions.
+ * [EditCampsiteOwnerProfileDialog]  Edits owner name, username, date of birth, email,
+ *                                   phone number, description, notification preference,
+ *                                   and profile image.
+ *
+ * These screens let an owner view and maintain their account details alongside the
+ * campsite management workflows documented in CampsiteOwnerMainScreen.kt.
+ */
 package com.example.code
 
 import android.content.Context
@@ -56,6 +68,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 
+/**
+ * Displays the signed-in campsite owner's profile and profile management actions.
+ * Supports US 02.01.04 (view campsite owner account details) and provides access to
+ * editing the owner's name, username, contact information, description, and profile image.
+ *
+ * @param navController Navigation controller used by profile actions.
+ * @param appState Shared application state containing the current owner and repositories.
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
 fun CampsiteOwnerProfileScreen(
@@ -247,6 +267,10 @@ fun CampsiteOwnerProfileScreen(
     }
 }
 
+/**
+ * Dialog for editing campsite owner profile information and profile image.
+ * Saves the selected account details through the supplied callback.
+ */
 @Composable
 fun EditCampsiteOwnerProfileDialog(
     owner: CampsiteOwner,
