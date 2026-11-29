@@ -1475,9 +1475,23 @@ private fun pickDate(context: Context, minDateMillis: Long?, onSelected: (Long) 
 The notification dialog in campsite owner main screen doesnt work as intended, its supposed to make a new chat message object to every entrant in the waitlist, like whats done in entrant messages screen
 how do i fix this
 * */
+
 /**
- * Dialog for composing and sending a message to entrants on a campsite waitlist.
- * Supports US 02.10.01 (send notifications to waitlist entrants).
+ * Dialog that lets a campsite owner send an alert to everyone on a campsite's waitlist,
+ * and review the alerts they have already sent.
+ * @param campsite                  The campsite whose waitlist will receive the alert
+ * @param onDismiss                 Called when the dialog is cancelled, dismissed, or after
+ *                                  an alert is successfully sent
+ * @param ownerName                 Display name of the owner, shown as the sender of each message
+ * @param appState                  Shared app state; used to read the live campsite, its shared
+ *                                  lottery, the entrants, and to store ChatMessages
+ *
+ * Implementation of US 02.10.01: Lets the owner write an optional title and a message, then
+ * sends one ChatMessage to each waitlisted entrant (including shared lottery entrants).
+ * Also provides a history of sent notifications grouped by send.
+ * Prompt: "US 02.10.01 As a campsite owner, I want to send notifications to entrants who have
+ * joined the waitlist for my campsite lottery."
+ * Implemented with Claude
  */
 @Composable
 fun NotificationDialog(
@@ -1486,6 +1500,21 @@ fun NotificationDialog(
     ownerName: String,
     appState: AppState
 ) {
+    /**
+     * [alertTitle]            Optional title of the alert
+     * [alertBody]             The message text
+     * [showSentAlerts]        Boolean for whether the "Notifications sent" history dialog is visible
+     * [format]                Date format used to display when an alert was sent
+     *
+     * [waitlistEntrantIDs]    The list of entrant IDs that have entered the lottery for this campsite
+     *                         Reads entrant IDs from appstate since previewcampsite lacks live data
+     * [sendToWaitlist]        Creates one ChatMessage object visible to each entrant, the same format the entrant
+     *                         Messages screen expects. Returns how many entrants were messaged
+     *
+     * [entrantNames]          Map of entrant ID to display name (falls back to username)
+     * [sent]                  The owner's sent alerts for this campsite, with the per-entrant
+     *                         copies regrouped into one row per send, newest first
+     */
     val context = LocalContext.current
     var alertTitle by remember { mutableStateOf("") }
     var alertBody by remember { mutableStateOf("") }
