@@ -34,8 +34,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.google.firebase.firestore.firestore
 
-/**
- *
+/** Leftover Screen that was meant to be notifications-only message
+ *  merged into EntrantMessagesScreen so that handles notifications and messages now
  */
 @Composable
 fun EntrantAlertsScreen(navController: NavController, appState: AppState){

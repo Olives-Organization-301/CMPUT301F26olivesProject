@@ -186,6 +186,7 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
                 campsite.lotteryDrawnAt = (doc.get("lotteryDrawnAt") as? Number)?.toLong()
                 campsite.lotteryNotificationsPending = doc.getBoolean("lotteryNotificationsPending") == true
                 campsite.sharedLotteryID = doc.getString("lotteryID")?.takeIf { it.isNotBlank() }
+                campsite.allowSharedLottery = doc.getBoolean("allowSharedLottery") == true
                 if (legacyActive != null && migrateLegacyFields) {
                     val update = mutableMapOf<String, Any>("activeLotteryList" to FieldValue.delete())
                     if (legacyActive.isNotEmpty()) {
@@ -356,6 +357,21 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
             "timestamp" to System.currentTimeMillis()
         )
 
+    //claude.ai used for creating the removeCampsiteImage function and it's accompanying methods
+    //In the main kotlin functions.
+    //chat here: https://claude.ai/share/cdf52d32-f73c-4fc2-b19e-b7015e307051
+
+    fun removeCampsiteImage(campsiteID: String): Task<Void>{
+        val batch = db.batch()
+        batch.update(
+            campsitesRef.document(campsiteID),
+            mapOf("detailsImage" to null, "thumbnailImage" to null)
+        )
+        batch.delete(campsiteImageRef(campsiteID))
+        return batch.commit()
+    }
+
+
     fun updateCampsiteName(campsite: Campsite, newName: String) {
         try {
             val index = _campsites.indexOfFirst { it.campsiteID == campsite.campsiteID }
@@ -456,7 +472,7 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
             val current = parseCampsiteDocument(snapshot, migrateLegacyFields = false)
                 ?: return@runTransaction false
             if (current.sharedLotteryID != null ||
-                registrationGate(current.getStartDate(), current.getEndDate(), current.isLotteryDrawn(), lotteryNow()) != WaitlistJoinResult.JOINED) {
+                waitlistGate(current.getStartDate(), current.getEndDate(), current.isLotteryDrawn(), lotteryNow()) != WaitlistJoinResult.JOINED) {
                 return@runTransaction false
             }
             val updates = mutableMapOf<String, Any>("waitingList" to FieldValue.arrayRemove(entrantID))
@@ -555,6 +571,23 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
         }
     }
 
+    /**
+     * Only the site's owner can offer an unassigned campsite to another owner's lottery.
+     * Codex prompt: "so how can campsite owners basically collab" (US 02.04.08).
+     */
+    internal fun setSharedLotteryOffer(campsiteID: String, ownerID: String, offered: Boolean): Task<Boolean> {
+        val ref = campsitesRef.document(campsiteID)
+        return db.runTransaction { tx ->
+            val site = tx.get(ref)
+            val siteOwner = sequenceOf("ownerID", "OwnerID", "ownerId", "owner_id")
+                .firstNotNullOfOrNull { site.get(it)?.toString() }
+            if (!site.exists() || siteOwner != ownerID ||
+                !site.getString("lotteryID").isNullOrBlank()) return@runTransaction false
+            tx.update(ref, "allowSharedLottery", offered)
+            true
+        }
+    }
+
     private fun reviews(campsiteID: String) = campsitesRef.document(campsiteID).collection("reviews")
 
     internal fun observeReviews(campsiteID: String, onResult: (List<Review>?) -> Unit) =
@@ -610,6 +643,26 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
             } else posted
         }
     }
+
+    //claude.ai used to create remove campsite ratings and reviews and it's following functions
+    //in the main methods.
+    //chat here: https://claude.ai/share/cdf52d32-f73c-4fc2-b19e-b7015e307051
+
+    internal fun removeReviewRating(review: Review): Task<Void> =
+        reviews(review.campsiteID).document(review.reviewID)
+            .update("rating", FieldValue.delete())
+            .onSuccessTask { refreshCampsiteRating(review.campsiteID) }
+
+    internal fun deleteReview(review: Review): Task<Void> {
+        val reviewRef = reviews(review.campsiteID).document(review.reviewID)
+        return reviewRef.collection("replies").get().continueWithTask { task ->
+            val batch = db.batch()
+            task.result?.documents?.forEach { batch.delete(it.reference) }
+            batch.delete(reviewRef)
+            batch.commit()
+        }.onSuccessTask { refreshCampsiteRating(review.campsiteID) }
+    }
+
 
     internal fun observeReviewReplies(review: Review, onResult: (List<ReviewReply>?) -> Unit) =
         reviews(review.campsiteID).document(review.reviewID).collection("replies").orderBy("createdAt")

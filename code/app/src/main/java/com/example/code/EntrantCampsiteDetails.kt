@@ -87,6 +87,9 @@ private val ButtonPurple = Color(0xFF6750A4)
  * Adding Image, extra widgets and other stuff comes here
  * Conversation: https://claude.ai/share/e282e67a-f3db-4225-b23d-1cadc614a63f
  * Date: Nov 20, 2026
+ *
+ * @param navController control screen switching
+ * @param appState control current App State
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @RequiresApi(Build.VERSION_CODES.O)
@@ -153,10 +156,10 @@ fun CampsiteDetailsScreen(
     // Once the lottery has started, move this campsite from the entrant's Waiting List to Active Campsites
     // (movedToActiveLottery is state, so the button redraws as "Leave Active Lottery" after the move)
     var movedToActiveLottery by remember(campsite, entrant) { mutableStateOf(false) }
-    LaunchedEffect(campsite, entrant, groupID) {
+    LaunchedEffect(campsite, entrant, group, lotteryActive) {
         val c = campsite
         val e = entrant
-        if (groupID == null && c != null && e != null && moveToActiveLotteryIfStarted(appState, e, c)) {
+        if (c != null && e != null && moveToActiveLotteryIfStarted(appState, e, c)) {
             movedToActiveLottery = true
         }
     }
@@ -203,7 +206,7 @@ fun CampsiteDetailsScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf("Details", "Reviews")
 
-    // Entire Interface
+    // Entire Interface (Make it background)
     CampsiteImageBackground(
         image = detailsImage,
         defaultImage = R.drawable.campsite_details,
@@ -304,9 +307,10 @@ fun CampsiteDetailsScreen(
                 if (group != null) {
                     Text("Shared lottery · ${group.campsiteIDs.size} campsites", modifier = Modifier.padding(horizontal = 16.dp))
                 }
-                if (joinAvailability == WaitlistJoinResult.NOT_OPEN) {
-                    val opens = group?.opens ?: liveListing?.getStartDate()
-                    Text("Registration opens ${opens?.toLocalDate()} (Alberta time)", modifier = Modifier.padding(horizontal = 16.dp))
+                // Before the lottery opens, joining puts you on the Waiting List
+                val opens = group?.opens ?: liveListing?.getStartDate()
+                if (opens != null && now.isBefore(opens) && joinAvailability != WaitlistJoinResult.CLOSED) {
+                    Text("Lottery opens ${opens.toLocalDate()} (Alberta time)", modifier = Modifier.padding(horizontal = 16.dp))
                 }
                 (if (groupID != null) group?.capacity else liveListing?.waitlistCapacity)?.let { capacity ->
                     Text(
@@ -332,6 +336,7 @@ fun CampsiteDetailsScreen(
                         Button(
                             enabled = !isSaving && joinAvailability in listOf(WaitlistJoinResult.JOINED, WaitlistJoinResult.FULL),
                             onClick = {
+                                // Remove or Add someone in the active list, handled as one button
                                 isSaving = true
                                 leftActiveLottery = inActiveLottery
                                 val onLeft: (Boolean) -> Unit = { ok ->
@@ -364,6 +369,7 @@ fun CampsiteDetailsScreen(
                             Box(modifier = Modifier.size(18.dp).background(Color.White, CircleShape))
                             Spacer(modifier = Modifier.size(8.dp))
                             Text(
+                                // Text to change button
                                 when {
                                     joinAvailability == WaitlistJoinResult.CLOSED -> "Registration closed"
                                     joinAvailability == WaitlistJoinResult.NOT_OPEN -> "Registration not open"
@@ -464,7 +470,10 @@ fun CampsiteDetailsScreen(
                             .addOnCompleteListener { result ->
                                 val outcome = if (result.isSuccessful) result.result else WaitlistJoinResult.FAILED
                                 if (outcome == WaitlistJoinResult.JOINED) {
-                                    registeringEntrant.addCampsite(ACTIVE_CAMPSITES, group.anchorID)
+                                    // Same list updateEntry wrote to: Waiting List before it opens
+                                    registeringEntrant.addCampsite(
+                                        if (lotteryActive) ACTIVE_CAMPSITES else WAITING_LIST, group.anchorID
+                                    )
                                     isSaving = false
                                     joinSucceeded = true
                                     isJoined = true
@@ -507,8 +516,10 @@ fun CampsiteDetailsScreen(
     }
 }
 
-// TODO: Cite Properly https://claude.ai/share/e282e67a-f3db-4225-b23d-1cadc614a63f
-/** First location as "Country, Province, City", plus how many other locations there are */
+/** First location as "Country, Province, City", plus how many other locations there are
+ * Model: Opus 5.5
+ * Date: 
+ */
 private fun locationText(campsite: Campsite): String = campsite.getLocationSummary()
 
 /**
@@ -555,7 +566,9 @@ internal fun CampsiteRulesDialog(
     )
 }
 
-/** Details tab: owner, lottery dates, rating, occupancy, location and description */
+/** Details tab: owner, lottery dates, rating, occupancy, location and description
+
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
 private fun CampsiteDetailsTab(campsite: Campsite?, group: SharedLottery?, owner: CampsiteOwner?, rating: Float?) {
@@ -616,6 +629,10 @@ internal val CalendarHighlight = Color(0xFFBBDEFB)
 /** Test hook: true when a calendar day is drawn highlighted */
 val DayHighlightedKey = SemanticsPropertyKey<Boolean>("DayHighlighted")
 var SemanticsPropertyReceiver.dayHighlighted by DayHighlightedKey
+val DayBackgroundColorKey = SemanticsPropertyKey<Color>("DayBackgroundColor")
+var SemanticsPropertyReceiver.dayBackgroundColor by DayBackgroundColorKey
+val DayTextColorKey = SemanticsPropertyKey<Color>("DayTextColor")
+var SemanticsPropertyReceiver.dayTextColor by DayTextColorKey
 
 /** True if [date] falls inside any start/end pair (both ends included) */
 @RequiresApi(Build.VERSION_CODES.O)
@@ -629,12 +646,13 @@ fun isDateAvailable(date: LocalDate, ranges: List<Pair<LocalDateTime, LocalDateT
 @Composable
 fun AvailableDatesDialog(
     ranges: List<Pair<LocalDateTime, LocalDateTime>>,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    title: String = "Available Dates"
 ) {
     // Showcase available dates through popup calendar
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Available Dates") },
+        title = { Text(title) },
         text = {
             Column {
                 if (ranges.isEmpty()) {
@@ -750,6 +768,8 @@ private fun CalendarDay(
      * shape            - Get the rounded Corner for the highlighter
      */
     val highlighted = isDateAvailable(date, ranges)
+    val backgroundColor = if (highlighted) CalendarHighlight else Color.Transparent
+    val textColor = if (highlighted) Color.Black else LocalContentColor.current.copy(alpha = 0.5f)
     val roundStart = !isDateAvailable(date.minusDays(1), ranges) ||
         date.dayOfWeek == DayOfWeek.SUNDAY || date.dayOfMonth == 1
     val roundEnd = !isDateAvailable(date.plusDays(1), ranges) ||
@@ -768,14 +788,18 @@ private fun CalendarDay(
             .padding(vertical = 2.dp)
             .then(if (highlighted) Modifier.background(CalendarHighlight, shape) else Modifier)
             .testTag("calendarDay_$date")
-            .semantics { dayHighlighted = highlighted },
+            .semantics {
+                dayHighlighted = highlighted
+                dayBackgroundColor = backgroundColor
+                dayTextColor = textColor
+            },
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = date.dayOfMonth.toString(),
             fontSize = 14.sp,
             fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Normal,
-            color = if (highlighted) Color.Black else LocalContentColor.current.copy(alpha = 0.5f)
+            color = textColor
         )
     }
 }

@@ -32,13 +32,17 @@ internal data class SharedLottery(
     val drawn: Boolean,
     val bookings: Map<String, SharedLotteryBooking>,
     val notificationsPending: Boolean = false,
+    val ownerIDs: List<String> = listOf(ownerID),
 ) {
     val anchorID: String get() = campsiteIDs.first()
 
     fun gate(now: LocalDateTime) = registrationGate(opens, closes, drawn, now)
 
+    /** Joining / leaving: also allowed before the lottery opens (waiting list), see [waitlistGate] */
+    fun entryGate(now: LocalDateTime) = waitlistGate(opens, closes, drawn, now)
+
     fun admission(entrantID: String, now: LocalDateTime) =
-        waitlistAdmission(gate(now), entrants, capacity, entrantID)
+        waitlistAdmission(entryGate(now), entrants, capacity, entrantID)
 
     fun bookedDates(campsiteID: String, location: Int): Set<String> = bookings.values
         .filter { it.campsiteID == campsiteID && it.location == location && it.status == RESERVATION_CONFIRMED }
@@ -50,12 +54,17 @@ internal data class SharedLottery(
 }
 
 /**
- * US 02.04.02 stores one registration window, waitlist and result for several owner campsites.
+ * US 02.04.02 and 02.04.08 store one registration window, waitlist and result for
+ * campsites from one or more owners. A different owner's site must be offered first.
  * The first campsite anchors the entry in the existing entrant screens. Confirmations use the
  * actual campsite ID, so owner reservations and entrant history still show the booked campsite.
  *
- * Codex prompts: "now i need ideas for 2.04.03, 2.04.02, and how it should interact with any previous functions or user stories"
- * and "work on this, make testcases, and document the code"
+ * Codex prompts: "now i need ideas for 2.04.03, 2.04.02, and how it should interact with any previous functions or user stories";
+ * "work on this, make testcases, and document the code"; and "work on 2.04.08".
+ * For 02.04.08, the coordinator owns the first campsite and saves ownerIDs from the selected
+ * site documents. Another owner's site must have allowSharedLottery set by that owner. The
+ * transaction rechecks this offer and membership so two devices cannot claim a site twice.
+ * Booking and cancellation messages use the booked site's owner, not the coordinator.
  */
 @RequiresApi(Build.VERSION_CODES.O)
 internal class SharedLotteryRepository(private val db: FirebaseFirestore) {
@@ -109,7 +118,9 @@ internal class SharedLotteryRepository(private val db: FirebaseFirestore) {
             val siteDocs = (previousIDs + campsiteIDs).distinct().map { tx.get(campsites.document(it)) }
             if (siteDocs.any { site ->
                 val member = site.getString("lotteryID")
-                !site.exists() || siteOwner(site) != ownerID ||
+                !site.exists() || siteOwner(site).isNullOrBlank() ||
+                    (site.id !in previousIDs && siteOwner(site) != ownerID &&
+                        site.getBoolean("allowSharedLottery") != true) ||
                     if (site.id in previousIDs) member != ref.id else
                         !member.isNullOrBlank() || site.get("lotteryDrawnAt") != null ||
                             (site.get("locationWinners") as? Map<*, *>)?.isNotEmpty() == true ||
@@ -118,6 +129,9 @@ internal class SharedLotteryRepository(private val db: FirebaseFirestore) {
 
             val fields = mapOf(
                 "ownerID" to ownerID,
+                "ownerIDs" to campsiteIDs.mapNotNull { id ->
+                    siteDocs.firstOrNull { it.id == id }?.let(::siteOwner)
+                }.distinct(),
                 "name" to (siteDocs.first { it.id == campsiteIDs.first() }.getString("name") ?: "Shared lottery"),
                 "campsiteIDs" to campsiteIDs,
                 "lotteryStartDate" to opens.toString(),
@@ -143,12 +157,14 @@ internal class SharedLotteryRepository(private val db: FirebaseFirestore) {
         return db.runTransaction { tx ->
             val lottery = parse(tx.get(ref)) ?: return@runTransaction WaitlistJoinResult.FAILED
             val now = lotteryNow()
-            val result = if (join) lottery.admission(entrantID, now) else lottery.gate(now)
+            val result = if (join) lottery.admission(entrantID, now) else lottery.entryGate(now)
             if (result != WaitlistJoinResult.JOINED) return@runTransaction result
             val entrant = entrants.document(entrantID)
             if (join) {
+                // Before the lottery opens it's a waiting list; it moves to Active Campsites once it opens
+                val list = if (lottery.gate(now) == WaitlistJoinResult.NOT_OPEN) WAITING_LIST else ACTIVE_CAMPSITES
                 tx.update(ref, "waitingList", FieldValue.arrayUnion(entrantID))
-                tx.update(entrant, FieldPath.of("campsiteLists", ACTIVE_CAMPSITES), FieldValue.arrayUnion(lottery.anchorID))
+                tx.update(entrant, FieldPath.of("campsiteLists", list), FieldValue.arrayUnion(lottery.anchorID))
             } else {
                 tx.update(ref, "waitingList", FieldValue.arrayRemove(entrantID))
                 tx.update(entrant,
@@ -186,6 +202,7 @@ internal class SharedLotteryRepository(private val db: FirebaseFirestore) {
                 !validStayDates(dates, site, lotteryNow().toLocalDate())) return@runTransaction false
 
             val name = site.getString("name") ?: site.getString("campsiteName") ?: campsiteID
+            val campsiteOwner = siteOwner(site) ?: return@runTransaction false
             val previousRevision = (profile.get(FieldPath.of("reservationRevision", campsiteID)) as? Number)?.toLong() ?: 0L
             val sentAt = maxOf(System.currentTimeMillis(), previousRevision + 1)
             tx.update(ref, FieldPath.of("bookings", entrantID),
@@ -200,7 +217,7 @@ internal class SharedLotteryRepository(private val db: FirebaseFirestore) {
             )
             tx.set(messageRef, ChatMessage(
                 messageID = messageRef.id, campsiteID = campsiteID, campsiteName = name,
-                sender = name, entrantID = entrantID, ownerID = lottery.ownerID, automated = true,
+                sender = name, entrantID = entrantID, ownerID = campsiteOwner, automated = true,
                 type = RESERVATION_CONFIRMED, locationIndex = location, sentAt = sentAt,
                 text = "You reserved location ${location + 1} at $name.",
                 stayDates = storedDates, lotteryID = id, rulesAcknowledged = true
@@ -243,11 +260,13 @@ internal class SharedLotteryRepository(private val db: FirebaseFirestore) {
         return db.runTransaction { tx ->
             val lottery = parse(tx.get(ref)) ?: return@runTransaction false
             val booking = lottery.bookings[entrantID] ?: return@runTransaction false
-            if ((ownerID != null && lottery.ownerID != ownerID) || booking.status != RESERVATION_CONFIRMED ||
+            if (booking.status != RESERVATION_CONFIRMED ||
                 booking.campsiteID != campsiteID || booking.dates.none { it >= lotteryNow().toLocalDate().toString() }) {
                 return@runTransaction false
             }
             val site = tx.get(campsites.document(campsiteID))
+            val campsiteOwner = siteOwner(site) ?: return@runTransaction false
+            if (ownerID != null && campsiteOwner != ownerID) return@runTransaction false
             val profileSnapshot = tx.get(profile)
             val name = site.getString("name") ?: campsiteID
             val revision = (profileSnapshot.get(FieldPath.of("reservationRevision", campsiteID)) as? Number)?.toLong() ?: 0L
@@ -257,7 +276,7 @@ internal class SharedLotteryRepository(private val db: FirebaseFirestore) {
             )
             tx.set(cancellation, ChatMessage(
                 messageID = cancellation.id, campsiteID = campsiteID, campsiteName = name, sender = name,
-                entrantID = entrantID, ownerID = lottery.ownerID, automated = true, type = RESERVATION_DECLINED,
+                entrantID = entrantID, ownerID = campsiteOwner, automated = true, type = RESERVATION_DECLINED,
                 text = if (ownerID == null) "You cancelled your reservation." else "The owner rejected your reservation.",
                 locationIndex = booking.location, sentAt = maxOf(System.currentTimeMillis(), revision + 1), lotteryID = id
             ))
@@ -293,7 +312,8 @@ internal class SharedLotteryRepository(private val db: FirebaseFirestore) {
         return SharedLottery(doc.id, doc.getString("ownerID").orEmpty(), sites, opens, closes,
             (doc.get("waitlistCapacity") as? Number)?.toInt(), (doc.get("winnerCount") as? Number)?.toInt() ?: 5,
             doc.strings("waitingList"), doc.strings("finalList"), doc.get("lotteryDrawnAt") != null, bookings,
-            doc.getBoolean("lotteryNotificationsPending") == true)
+            doc.getBoolean("lotteryNotificationsPending") == true,
+            doc.strings("ownerIDs").ifEmpty { listOf(doc.getString("ownerID").orEmpty()) })
     }
 
     private fun bookingFields(campsiteID: String, location: Int, dates: List<String>, status: String) =
