@@ -68,9 +68,11 @@ fun CampsiteNavController(
 
         // CAMPSITE OWNER SCREENS
         composable("campsiteOwnerMainScreen") { CampsiteOwnerMainScreen(navController, appState) }
-        composable("campsiteChat") { CampsiteChatScreen(navController) }
+        composable("campsiteOwnerProfileScreen") { CampsiteOwnerProfileScreen(navController, appState) }
+        composable("campsiteChat") { CampsiteChatScreen(navController, appState) }
         // ADMIN SCREENS
         composable("AdminMainSearchScreen") { AdminMainSearchScreen(navController, appState) }
+        composable("AdminImagesScreen") { AdminImagesScreen(navController, appState) }
     }
 }
 

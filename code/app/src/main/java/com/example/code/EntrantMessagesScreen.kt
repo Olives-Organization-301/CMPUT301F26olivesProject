@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,8 +46,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,8 +71,12 @@ import java.util.Locale
  * left, the entrant's own on the right, and a text box to reply.
  * A "You won" lottery message has a Select Dates button that opens the campsite's calendar.
  * Date: November 22, 2026
- * Prompt: Make a message board for me
- * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd (All of it, the functions as well)
+ * Prompt: "Make a message board for me"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ *
+ *  @param navController control screen switching
+ *  @param appState app state
+ *  @param initialCampsiteID which campsite Entrant is talking to
  */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
@@ -147,7 +151,16 @@ fun EntrantMessagesScreen(
     }
 }
 
-/** One row in the conversation list. [latest] is null if nobody has messaged yet. */
+/** One row in the conversation list. [latest] is null if nobody has messaged yet.
+ * Date: November 22, 2026
+ * Prompt: "Make a message board for me"
+ * Model: Opus 5.5
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ *
+ * @param campsiteID Campsite
+ * @param campsiteName campsite name
+ * @param latest
+ */
 private data class ConversationSummary(
     val campsiteID: String,
     val campsiteName: String,
@@ -246,20 +259,30 @@ private fun ChatThread(
     var messageText by remember { mutableStateOf("") }
     // Location whose Select Dates calendar is open (null = closed)
     var reservingLocation by remember { mutableStateOf<Int?>(null) }
-    // Days picked per location in this session; anything not picked here falls back to the
-    // dates saved on the RESERVATION_CONFIRMED message (see reservedDates in Lottery.kt)
-    val pickedDates = remember(campsiteID) { mutableStateMapOf<Int, List<LocalDate>>() }
-    val savedDates = reservedDates(messages)
-    val datesFor = { location: Int -> pickedDates[location] ?: savedDates[location].orEmpty() }
+    var reservingLottery by remember { mutableStateOf<String?>(null) }
+    var savingReservation by remember { mutableStateOf(false) }
+    var reservationError by remember { mutableStateOf(false) }
+    var pendingReservationDates by remember(campsiteID, entrantID) { mutableStateOf<List<LocalDate>?>(null) }
+    val pickedDates = messages.filter { it.type == RESERVATION_CONFIRMED }
+        .map { it.locationIndex }.distinct().associateWith { location ->
+            latestReservation(messages, location)
+                ?.takeIf { it.type == RESERVATION_CONFIRMED }?.reservationDates().orEmpty()
+        }
 
     // Keep the newest message in view
     val listState = rememberLazyListState()
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
+    LaunchedEffect(messages.size, messages.lastOrNull()?.messageID) {
+        if (messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex)
     }
     val timeFormatter = remember { SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()) }
 
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 15.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(horizontal = 15.dp)
+    ) {
         Spacer(Modifier.height(48.dp))
 
         // Header: back + campsite name
@@ -301,8 +324,19 @@ private fun ChatThread(
                     timeText = timeFormatter.format(Date(message.sentAt))
                 ) {
                     // Winning message: button to pick dates for that location
-                    if (message.type == LOTTERY_WON && message.locationIndex >= 0) {
-                        val picked = datesFor(message.locationIndex)
+                    if (message.type == LOTTERY_WON && message.lotteryID.isNotBlank()) {
+                        val lottery = appState.campsites.sharedLotteries.find(message.lotteryID)
+                        val decision = lottery?.bookings?.get(entrantID)
+                        when {
+                            decision?.status == RESERVATION_CONFIRMED -> Text("Reservation confirmed")
+                            decision?.status == RESERVATION_DECLINED -> Text("Reservation declined")
+                            else -> Button(
+                                onClick = { reservingLottery = message.lotteryID },
+                                enabled = lottery != null
+                            ) { Text("Choose campsite and dates") }
+                        }
+                    } else if (message.type == LOTTERY_WON && message.locationIndex >= 0) {
+                        val picked = pickedDates[message.locationIndex].orEmpty()
                         val status = reservationStatus(messages, message.locationIndex)
                         if (status == RESERVATION_DECLINED) {
                             // Declined: no new reservation can be made for this location
@@ -310,10 +344,15 @@ private fun ChatThread(
                         } else {
                             // Button to pick dates
                             val confirmed = status == RESERVATION_CONFIRMED || picked.isNotEmpty()
-                            Button(
-                                onClick = { reservingLocation = message.locationIndex },
-                                enabled = campsite != null
-                            ) { Text(if (confirmed) "Change Dates" else "Select Dates") }
+                            val ended = picked.isNotEmpty() && picked.all { it.isBefore(LocalDate.now()) }
+                            if (ended) {
+                                Text("Stay completed", fontSize = 13.sp)
+                            } else {
+                                Button(
+                                    onClick = { reservingLocation = message.locationIndex },
+                                    enabled = campsite != null && entrant != null
+                                ) { Text(if (confirmed) "Change Dates" else "Select Dates") }
+                            }
                             if (picked.isNotEmpty()) {
                                 Text("You picked ${picked.size} day(s).", fontSize = 13.sp)
                             }
@@ -357,6 +396,12 @@ private fun ChatThread(
         }
     }
 
+    reservingLottery?.let { id ->
+        appState.campsites.sharedLotteries.find(id)?.let { lottery ->
+            SharedLotteryReservationDialog(appState, lottery, entrantID) { reservingLottery = null }
+        }
+    }
+
     // Calendar popup after pressing "Select Dates"
     val location = reservingLocation
     val site = campsite
@@ -364,21 +409,50 @@ private fun ChatThread(
         ReserveDatesDialog(
             campsite = site,
             title = "Select Dates: Location ${location + 1}",
-            initiallySelected = datesFor(location).toSet(),
-            onDismiss = { reservingLocation = null },
-            onConfirm = { dates ->
-                pickedDates[location] = dates
-                reservingLocation = null
-                // Message + moves the campsite into the entrant's Reserved Campsites list
-                confirmReservation(appState, site, entrant, entrantID, location, dates)
+            initiallySelected = pickedDates[location].orEmpty().toSet(),
+            onDismiss = {
+                if (!savingReservation) {
+                    pendingReservationDates = null
+                    reservingLocation = null
+                    reservationError = false
+                }
             },
+            saving = savingReservation,
+            saveFailed = reservationError,
+            onConfirm = { dates -> if (entrant != null) pendingReservationDates = dates },
             onDecline = {
-                pickedDates.remove(location)
+                pendingReservationDates = null
                 reservingLocation = null
                 // Message + notification, locks this location, updates the entrant's lists
                 declineReservation(appState, site, entrant, entrantID, location)
             }
         )
+        // US 02.11.01. Follow-up prompt: "do that" for single-campsite acknowledgement at confirmation.
+        pendingReservationDates?.let { dates ->
+            if (entrant != null) {
+                val rules = remember(campsiteID, dates) {
+                    val live = appState.campsites.campsites.firstOrNull { it.campsiteID == campsiteID }
+                    (live ?: site).getRules().toList()
+                }
+                CampsiteRulesDialog(
+                    campsiteName = site.getName(),
+                    rules = rules,
+                    onDecline = { pendingReservationDates = null },
+                    onAgree = {
+                        if (!savingReservation && pendingReservationDates != null) {
+                            pendingReservationDates = null
+                            savingReservation = true
+                            reservationError = false
+                            confirmReservation(appState, site, entrant, location, dates, rules) { saved ->
+                                savingReservation = false
+                                reservationError = !saved
+                                if (saved) reservingLocation = null
+                            }
+                        }
+                    }
+                )
+            }
+        }
     }
 }
 
@@ -454,7 +528,11 @@ fun ReserveDatesDialog(
     initiallySelected: Set<LocalDate>,
     onDismiss: () -> Unit,
     onConfirm: (List<LocalDate>) -> Unit,
-    onDecline: () -> Unit
+    onDecline: () -> Unit,
+    saving: Boolean = false,
+    saveFailed: Boolean = false,
+    unavailableDays: Set<LocalDate> = emptySet(),
+    earliestDate: LocalDate? = null,
 ) {
     val ranges = campsite.getVacationStartTimes()
     var selected by remember(campsite) { mutableStateOf(initiallySelected) }
@@ -489,6 +567,8 @@ fun ReserveDatesDialog(
                 SelectableDatesCalendar(
                     ranges = ranges,
                     selected = selected,
+                    unavailableDays = unavailableDays,
+                    earliestDate = earliestDate,
                     onToggle = { date ->
                         selected = if (date in selected) selected - date else selected + date
                     }
@@ -497,18 +577,21 @@ fun ReserveDatesDialog(
                 Text("${selected.size} day(s) selected", fontSize = 12.sp)
                 Spacer(Modifier.height(12.dp))
 
+                if (saveFailed) Text("Could not save your reservation. Try again.")
+
                 // Decline / Confirm buttons under the calendar
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
+                        enabled = !saving,
                         onClick = onDecline,
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                     ) { Text("Decline reservation", fontSize = 13.sp, textAlign = TextAlign.Center) }
                     Button(
-                        enabled = selected.isNotEmpty(),
+                        enabled = !saving && selected.isNotEmpty() && selected.none { it in unavailableDays },
                         onClick = { onConfirm(selected.sorted()) },
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
@@ -523,7 +606,6 @@ fun ReserveDatesDialog(
 
 /** Same month calendar as AvailableDatesCalendar (CampsiteDetails), but available days can be
  *  tapped to select them. Selected days get a filled circle.
- *  Pass onToggle = null for a read-only calendar (e.g. showing already reserved days).
  *  Each day has the test tag "reserveDay_<yyyy-MM-dd>".
  */
 @RequiresApi(Build.VERSION_CODES.O)
@@ -531,9 +613,11 @@ fun ReserveDatesDialog(
 fun SelectableDatesCalendar(
     ranges: List<Pair<LocalDateTime, LocalDateTime>>,
     selected: Set<LocalDate>,
-    onToggle: ((LocalDate) -> Unit)?,
+    onToggle: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
-    initialMonth: YearMonth = ranges.minOfOrNull { it.first }?.let { YearMonth.from(it) } ?: YearMonth.now()
+    initialMonth: YearMonth = ranges.minOfOrNull { it.first }?.let { YearMonth.from(it) } ?: YearMonth.now(),
+    unavailableDays: Set<LocalDate> = emptySet(),
+    earliestDate: LocalDate? = null,
 ) {
     var month by remember { mutableStateOf(initialMonth) }
 
@@ -581,6 +665,7 @@ fun SelectableDatesCalendar(
                             date = date,
                             ranges = ranges,
                             isSelected = date in selected,
+                            unavailable = date in unavailableDays || earliestDate?.let { date.isBefore(it) } == true,
                             onToggle = onToggle,
                             modifier = Modifier.weight(1f)
                         )
@@ -602,10 +687,11 @@ private fun SelectableCalendarDay(
     date: LocalDate,
     ranges: List<Pair<LocalDateTime, LocalDateTime>>,
     isSelected: Boolean,
-    onToggle: ((LocalDate) -> Unit)?,
-    modifier: Modifier = Modifier
+    onToggle: (LocalDate) -> Unit,
+    modifier: Modifier = Modifier,
+    unavailable: Boolean = false,
 ) {
-    val available = isDateAvailable(date, ranges)
+    val available = !unavailable && isDateAvailable(date, ranges)
     val roundStart = !isDateAvailable(date.minusDays(1), ranges) ||
         date.dayOfWeek == DayOfWeek.SUNDAY || date.dayOfMonth == 1
     val roundEnd = !isDateAvailable(date.plusDays(1), ranges) ||
@@ -622,9 +708,8 @@ private fun SelectableCalendarDay(
             .height(40.dp)
             .padding(vertical = 2.dp)
             .then(if (available) Modifier.background(CalendarHighlight, band) else Modifier)
-            .then(if (available && onToggle != null) Modifier.clickable { onToggle(date) } else Modifier)
-            .testTag("reserveDay_$date")
-            .semantics { selected = isSelected },   // tests: assertIsSelected()
+            .then(if (available) Modifier.clickable { onToggle(date) } else Modifier)
+            .testTag("reserveDay_$date"),
         contentAlignment = Alignment.Center
     ) {
         // Filled circle behind the number when selected

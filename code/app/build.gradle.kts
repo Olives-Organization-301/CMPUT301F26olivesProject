@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     id("com.google.gms.google-services")
+    id("org.jetbrains.dokka") version "2.3.0"
 }
 
 android {
@@ -18,6 +19,19 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // The connected-test report counts failed assumptions as failures on this runner.
+        // Keep the live Firestore tests out of discovery unless their flags are enabled.
+        val readOwnerReservations =
+            providers.gradleProperty("android.testInstrumentationRunnerArguments.readOwnerReservations")
+        if (readOwnerReservations.orNull != "true") {
+            testInstrumentationRunnerArguments["notClass"] =
+                "com.example.code.CampsiteOwnerMessagesTest#liveOwnerInboxesReflectConfirmedReservations"
+        }
+        val writeReviewerFirestore =
+            providers.gradleProperty("android.testInstrumentationRunnerArguments.writeReviewerFirestore")
+        if (writeReviewerFirestore.orNull != "true") {
+            testInstrumentationRunnerArguments["notAnnotation"] = "com.example.code.ReviewerFirestoreWrite"
+        }
     }
 
     buildTypes {
@@ -68,4 +82,6 @@ dependencies {
     implementation("com.google.firebase:firebase-firestore")
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-analytics")
+    // Reads QR codes from images (entrant QR scanning in EntrantProfileScreen.kt)
+    implementation("com.google.zxing:core:3.5.3")
 }

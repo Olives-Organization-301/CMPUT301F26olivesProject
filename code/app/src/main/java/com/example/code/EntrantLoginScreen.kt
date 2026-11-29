@@ -49,6 +49,11 @@ private val FieldBackground = Color(0xFFF0E0D0)
 private val ButtonBlue = Color(0xFF274690)
 private val FieldLine = Color(0xFF333333)
 
+/**
+ * Login Screen for Entrant Screen to use?
+ * @param navController Handle screen switching
+ * @param appState handle how app is switched
+ */
 @Composable
 fun EntrantLoginScreen(
     navController: NavController,
@@ -62,6 +67,53 @@ fun EntrantLoginScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
+    /** Signs up (isSignUp) or logs in with [email]. [username] is only used for a new account.
+     *  [deviceLogin] only changes the error messages: "Sign up with Device ID" uses the
+     *  device ID as both the email and the username, so it shares this same flow.
+     *  Prompt: "Can you
+     */
+    fun submit(email: String, username: String, deviceLogin: Boolean = false) {
+        appState.entrants.searchEntrantsByEmail(email) { existing ->
+            mainHandler.post {
+                if (isSignUp) {
+                    if (existing != null) {
+                        errorMessage = if (deviceLogin) "This device already has an account. Log in with Device ID." else "exists"
+                    } else {
+                        // Prevent Deleting an Alt account causing to delete every account stored in a device
+                        // Always generate a fresh ID for a new account. getOrCreate() returned
+                        // whatever ID was last saved on this device (e.g. the previously logged-in
+                        // account), so a new sign-up overwrote that account's Firestore document.
+                        val newID = java.util.UUID.randomUUID().toString()
+                        val newEntrant = Entrant(
+                            username = username,
+                            email = email,
+                            userID = newID,
+                            profileImage = ""   // No profile picture yet
+                        )
+                        appState.entrants.addEntrant(newEntrant)
+                        appState.userID = newEntrant.getUserID()
+                        appState.role = "entrant"
+                        DeviceIdentity.saveEntrantId(context, newEntrant.getUserID())
+                        navController.navigate("mainSearchScreen") {
+                            popUpTo(ENTRANT_LOGIN_ROUTE) { inclusive = true }
+                        }
+                    }
+                } else {
+                    if (existing != null) {
+                        appState.userID = existing.getUserID()
+                        appState.role = "entrant"
+                        DeviceIdentity.saveEntrantId(context, existing.getUserID())
+                        navController.navigate("mainSearchScreen") {
+                            popUpTo(ENTRANT_LOGIN_ROUTE) { inclusive = true }
+                        }
+                    } else {
+                        errorMessage = if (deviceLogin) "No account for this device yet. Sign up with Device ID." else "does not exist"
+                    }
+                }
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -70,6 +122,13 @@ fun EntrantLoginScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
+        TextButton(
+            onClick = { navController.popBackStack() },
+            modifier = Modifier.align(Alignment.Start)
+        ) {
+            Text("Back", color = ButtonBlue)
+        }
+
         Text(
             text = if (isSignUp) "Entrant Sign Up" else "Entrant Login",
             fontSize = 28.sp,
@@ -110,46 +169,7 @@ fun EntrantLoginScreen(
                     errorMessage = "Please enter an email."
                     return@Button
                 }
-
-                appState.entrants.searchEntrantsByEmail(cleanEmail) { existing ->
-                    mainHandler.post {
-                        if (isSignUp) {
-                            if (existing != null) {
-                                errorMessage = "exists"
-                            } else {
-                                // Prevent Deleting an Alt account causing to delete every account stored in a device
-                                // Always generate a fresh ID for a new account. getOrCreate() returned
-                                // whatever ID was last saved on this device (e.g. the previously logged-in
-                                // account), so a new sign-up overwrote that account's Firestore document.
-                                val newID = java.util.UUID.randomUUID().toString()
-                                val newEntrant = Entrant(
-                                    username = entrantName.ifBlank { cleanEmail.substringBefore("@") },
-                                    email = cleanEmail,
-                                    userID = newID,
-                                    profileImage = ""   // No profile picture yet
-                                )
-                                appState.entrants.addEntrant(newEntrant)
-                                appState.userID = newEntrant.getUserID()
-                                appState.role = "entrant"
-                                DeviceIdentity.saveEntrantId(context, newEntrant.getUserID())
-                                navController.navigate("mainSearchScreen") {
-                                    popUpTo(ENTRANT_LOGIN_ROUTE) { inclusive = true }
-                                }
-                            }
-                        } else {
-                            if (existing != null) {
-                                appState.userID = existing.getUserID()
-                                appState.role = "entrant"
-                                DeviceIdentity.saveEntrantId(context, existing.getUserID())
-                                navController.navigate("mainSearchScreen") {
-                                    popUpTo(ENTRANT_LOGIN_ROUTE) { inclusive = true }
-                                }
-                            } else {
-                                errorMessage = "does not exist"
-                            }
-                        }
-                    }
-                }
+                submit(cleanEmail, entrantName.ifBlank { cleanEmail.substringBefore("@") })
             },
             modifier = Modifier
                 .width(243.dp)
@@ -164,6 +184,15 @@ fun EntrantLoginScreen(
 
         TextButton(onClick = { isSignUp = !isSignUp; errorMessage = null }) {
             Text(if (isSignUp) "Already have an account? Log in" else "Don't have an account? Sign up", color = ButtonBlue)
+        }
+
+        // Device ID account: the device ID is used as both the email and the username
+        TextButton(onClick = {
+            errorMessage = null
+            val deviceID = DeviceIdentity.deviceID(context)
+            submit(deviceID, deviceID, deviceLogin = true)
+        }) {
+            Text(if (isSignUp) "Sign up with Device ID" else "Log in with Device ID", color = ButtonBlue)
         }
     }
 }

@@ -3,6 +3,8 @@ package com.example.code
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,22 +16,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -50,19 +45,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.example.code.classes.AppState
 import com.example.code.classes.Campsite
+import com.example.code.classes.ChatMessage
 import com.example.code.classes.Entrant
-import java.time.LocalDate
-import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.time.LocalDate
 import java.time.LocalDateTime
+import androidx.compose.ui.platform.LocalLocale
 
 
 /**
@@ -74,6 +69,9 @@ import java.time.LocalDateTime
  *
  *  Prompt: "Can you itnegrate the database with the frontend?"
  *  Conversation: https://claude.ai/share/b0990579-fe55-4946-828d-1830efc58118
+ *
+ *  @param navController control screen switching
+ *  @param appState app state
  */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
@@ -84,7 +82,8 @@ fun ReservationsListScreen(
 
     val entrant by produceState<Entrant?>(
         initialValue = null,
-        key1 = appState.userID
+        key1 = appState.userID,
+        key2 = appState.entrants.reservationArchiveVersion
     ) {
         val id = appState.userID
         if (id == null) {
@@ -113,7 +112,7 @@ fun ReservationsListScreen(
 
     val campsiteCache = remember { mutableStateMapOf<String, Campsite>() }
 
-    // Campsite whose info (calendar) popup is open (null = closed)
+    // Campsite whose Info popup is open (null = closed)
     var infoCampsiteID by remember { mutableStateOf<String?>(null) }
 
     // Once a waiting-list campsite's lottery has started, move it to the Active Campsites list
@@ -127,18 +126,6 @@ fun ReservationsListScreen(
                     if (moveToActiveLotteryIfStarted(appState, e, found)) listVersion++
                 }
             }
-        }
-    }
-
-    // Once every day the entrant reserved at a campsite has passed, move it from Reserved
-    // Campsites to Past Campsites. Re-checked when the chat loads (that's where the dates are saved).
-    val chatSize = appState.chat.messages.size
-    LaunchedEffect(entrant, chatSize) {
-        val e = entrant ?: return@LaunchedEffect
-        val userID = appState.userID ?: return@LaunchedEffect
-        e.getCampsiteLists()[RESERVED_CAMPSITES].orEmpty().toList().forEach { id ->
-            val reserved = reservedDates(appState.chat.conversation(id, userID))
-            if (moveToPastIfStayEnded(appState, e, id, reserved)) listVersion++
         }
     }
 
@@ -230,17 +217,34 @@ fun ReservationsListScreen(
                     },
                     onInfo = { infoCampsiteID = campsite },
                     onRemove = {
-                        // Remove the campsite from the entrant's own list
-                        entrant?.let {
-                            appState.entrants.removeEntrantCampsite(it, selectedList, campsite)
+                        val list = selectedList
+                        val removeFromProfile = {
+                            entrant?.let { appState.entrants.removeEntrantCampsite(it, list, campsite) }
+                            displayedCampsites.remove(campsite)
                         }
-                        // If it's the waiting list or active lottery, also remove the entrant from the campsite
                         val userID = appState.userID
-                        if ((selectedList == WAITING_LIST || selectedList == ACTIVE_CAMPSITES) && userID != null) {
-                            campsiteCache[campsite]?.removeEntrant(userID)
-                            appState.campsites.removeFromWaitingList(campsite, userID)
+                        val groupID = campsiteCache[campsite]?.sharedLotteryID
+                        if (list == RESERVED_CAMPSITES && groupID != null && userID != null) {
+                            appState.campsites.sharedLotteries.cancel(groupID, userID, campsite).addOnCompleteListener {
+                                if (it.isSuccessful && it.result == true) {
+                                    entrant?.removeCampsite(list, campsite)
+                                    displayedCampsites.remove(campsite)
+                                }
+                            }
+                        } else if (list == RESERVED_CAMPSITES && userID != null) {
+                            // Cancel the booking (message + notification), then take it off the list
+                            cancelReservation(appState, campsiteCache[campsite], campsite, userID)
+                            removeFromProfile()
+                        } else if ((list == WAITING_LIST || list == ACTIVE_CAMPSITES) && userID != null) {
+                            appState.campsites.removeFromWaitingList(campsite, userID) { removed ->
+                                if (removed) {
+                                    campsiteCache[campsite]?.removeEntrant(userID)
+                                    removeFromProfile()
+                                }
+                            }
+                        } else {
+                            removeFromProfile()
                         }
-                        displayedCampsites.remove(campsite)
                     }
                 )
             }
@@ -249,31 +253,34 @@ fun ReservationsListScreen(
 
     }
 
-    // Info popup: the campsite's calendar, plus the reserved days and "Cancel Reservation"
-    val infoID = infoCampsiteID
-    val userID = appState.userID
-    if (infoID != null && userID != null) {
-        // Confirmed locations -> reserved days (re-read whenever the chat changes)
-        val reserved = reservedDates(appState.chat.conversation(infoID, userID))
-        val onReservedList = entrant?.getCampsiteLists()?.get(RESERVED_CAMPSITES)?.contains(infoID) == true
-        ReservationInfoDialog(
-            campsiteID = infoID,
-            campsite = campsiteCache[infoID],
-            reserved = reserved,
-            isReserved = reserved.isNotEmpty() || onReservedList,
-            isPast = selectedList == PAST_CAMPSITES,
-            onDismiss = { infoCampsiteID = null },
-            onCancelReservation = {
-                campsiteCache[infoID]?.let { site ->
-                    cancelReservation(appState, site, entrant, userID)
-                }
-                infoCampsiteID = null
-                listVersion++   // the campsite may have moved lists
+    // Info popup:
+    //  - Reserved / Past Campsites: the dates the entrant booked
+    //  - Active Campsites / Waiting List: the dates that can be booked
+    infoCampsiteID?.let { id ->
+        val site = campsiteCache[id]
+        if (selectedList == RESERVED_CAMPSITES || selectedList == PAST_CAMPSITES) {
+            BookedDatesDialog(
+                campsite = site,
+                bookings = bookedDates(appState.chat.conversation(id, appState.userID.orEmpty())),
+                onDismiss = { infoCampsiteID = null }
+            )
+        } else {
+            // A shared lottery can book any of its campsites, so show all of their dates
+            val shared = site?.sharedLotteryID?.let { appState.campsites.sharedLotteries.find(it) }
+            val ranges = if (shared != null) {
+                appState.campsites.campsites
+                    .filter { it.campsiteID in shared.campsiteIDs }
+                    .flatMap { it.getVacationStartTimes() }
+            } else {
+                site?.getVacationStartTimes().orEmpty()
             }
-        )
+            AvailableDatesDialog(
+                ranges = ranges,
+                title = "Possible Booking Dates",
+                onDismiss = { infoCampsiteID = null }
+            )
+        }
     }
-
-
 }
 
 /** The Main Function that puts the Campsite Card
@@ -302,16 +309,15 @@ fun CampsiteCard(
     ) {
         // Thumbnail fills the card (desaturated + black gradient), same as the search screen
         // Card has been replaced to accomodate an image in the background
-        val thumbnail = campsiteThumbnailRes(campsiteData)
+        val thumbnail = campsiteData.thumbnailPhoto()
         CampsiteImageBackground(
-            imageRes = thumbnail,
+            image = thumbnail,
+            defaultImage = R.drawable.campsite_thumbnail,
             fallback = Color(0xFFB0B0B0),
             modifier = Modifier.fillMaxSize()
         ) {
-            // A Buffer to ensure text is coloured properly if thumbnail has loaded or not.
-            // It will be white if an image exists, black if an image doesn't exist.
             CompositionLocalProvider(
-                LocalContentColor provides if (thumbnail != null) Color.White else Color.Black
+                LocalContentColor provides Color.White
             ) {
                 // Put text starts here
                 Row(
@@ -351,15 +357,13 @@ fun CampsiteCard(
                             fontSize = 22.sp,
                             modifier = Modifier.clickable { onRemove() }
                         )
-                        // Info: opens the calendar / reservation popup
-                        Icon(
-                            imageVector = Icons.Outlined.Info,
-                            contentDescription = "Campsite info",
-                            tint = LocalContentColor.current,
+                        // Info: booking dates (possible ones, or the ones you booked)
+                        Text(
+                            text = "ⓘ",
+                            fontSize = 22.sp,
                             modifier = Modifier
-                                .size(24.dp)
                                 .clickable { onInfo() }
-                                .testTag("campsiteInfo_$campsiteID")
+                                .semantics { contentDescription = "Campsite dates" }
                         )
                         // Chat: opens this campsite's conversation in Messages
                         Text(
@@ -376,191 +380,15 @@ fun CampsiteCard(
     }
 }
 
-/** Info popup from a campsite card's ⓘ button.
- *  - Not reserved: a calendar of the campsite's vacation dates (light-blue band)
- *  - Reserved: the same calendar with the reserved days circled, a list of which location
- *    each reserved day is for, and a "Cancel Reservation" button (asks to confirm first)
- *  - Past (Past Campsites list): the days the entrant had reserved, with no Cancel button
- *  @param reserved locationIndex -> reserved days (from reservedDates in Lottery.kt)
- *  Convo: https://claude.ai/share/2de68094-e44b-42b2-88e4-d040633c9b1f
- */
-@RequiresApi(Build.VERSION_CODES.O)
-@Composable
-fun ReservationInfoDialog(
-    campsiteID: String,
-    campsite: Campsite?,
-    reserved: Map<Int, List<LocalDate>>,
-    isReserved: Boolean,
-    isPast: Boolean = false,
-    onDismiss: () -> Unit,
-    onCancelReservation: () -> Unit
-) {
-    val name = campsite?.getName() ?: campsiteID
-    val ranges = campsite?.getVacationStartTimes().orEmpty()
-    val allReserved = reserved.values.flatten().toSet()
-    var confirmingCancel by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        // Title + ✕
-        title = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(name, modifier = Modifier.weight(1f))
-                Text(
-                    text = "✕",
-                    fontSize = 22.sp,
-                    modifier = Modifier
-                        .clickable { onDismiss() }
-                        .padding(start = 8.dp)
-                        .testTag("closeReservationInfo")
-                )
-            }
-        },
-        text = {
-            Column {
-                when {
-                    campsite == null -> Text("Loading…", fontSize = 14.sp)
-
-                    // Past campsite with no saved dates (stayed before dates were recorded)
-                    isPast && allReserved.isEmpty() -> {
-                        Text("Your past stay at $name", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        Spacer(Modifier.height(8.dp))
-                        Text("No reserved dates were recorded for this stay.", fontSize = 14.sp)
-                        Spacer(Modifier.height(8.dp))
-                        AvailableDatesCalendar(ranges)
-                    }
-
-                    // Not reserved: just the campsite's vacation dates
-                    !isPast && !isReserved -> {
-                        Text("Vacation dates", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        Spacer(Modifier.height(8.dp))
-                        if (ranges.isEmpty()) {
-                            Text("No dates have been set for this campsite yet.", fontSize = 14.sp)
-                            Spacer(Modifier.height(8.dp))
-                        }
-                        AvailableDatesCalendar(ranges)
-                    }
-
-                    // Reserved (or past): circled days + which location they're for
-                    // (+ Cancel Reservation, unless the stay is already over)
-                    else -> {
-                        Text(
-                            if (isPast) "Your past stay at $name" else "Your reservation at $name",
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        SelectableDatesCalendar(
-                            ranges = ranges,
-                            selected = allReserved,
-                            onToggle = null,   // read-only
-                            initialMonth = allReserved.minOrNull()?.let { YearMonth.from(it) }
-                                ?: ranges.minOfOrNull { it.first }?.let { YearMonth.from(it) }
-                                ?: YearMonth.now()
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        reserved.forEach { (location, days) ->
-                            Text(
-                                text = "Location ${location + 1}: ${locationName(campsite, location)}",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp
-                            )
-                            Text(
-                                text = if (days.isEmpty()) "Dates not recorded" else formatReservedDays(days),
-                                fontSize = 13.sp
-                            )
-                            Spacer(Modifier.height(6.dp))
-                        }
-                        if (!isPast) {
-                            Spacer(Modifier.height(8.dp))
-                            Button(
-                                onClick = { confirmingCancel = true },
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.error,
-                                    contentColor = MaterialTheme.colorScheme.onError
-                                )
-                            ) { Text("Cancel Reservation") }
-                        }
-                    }
-                }
-            }
-        },
-        // The ✕ closes it; the Cancel Reservation button is in the body
-        confirmButton = {}
-    )
-
-    // Cancelling locks the location(s) like declining does, so ask first
-    if (confirmingCancel) {
-        AlertDialog(
-            onDismissRequest = { confirmingCancel = false },
-            title = { Text("Cancel Reservation?") },
-            text = {
-                Text("Your reservation at $name will be cancelled. You won't be able to reserve these dates again.")
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmingCancel = false
-                    onCancelReservation()
-                }) { Text("Yes, Cancel", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmingCancel = false }) { Text("Keep Reservation") }
-            }
-        )
-    }
-}
-
-/** Moves [campsiteID] from [entrant]'s Reserved Campsites to Past Campsites once every
- *  reserved day is before [today]. Does nothing if no dates were saved (we can't tell when
- *  that stay ends) or the campsite isn't on the Reserved list.
- *  @return true if it was moved
- *  Convo: https://claude.ai/share/2de68094-e44b-42b2-88e4-d040633c9b1f
- */
-@RequiresApi(Build.VERSION_CODES.O)
-fun moveToPastIfStayEnded(
-    appState: AppState,
-    entrant: Entrant,
-    campsiteID: String,
-    reserved: Map<Int, List<LocalDate>>,
-    today: LocalDate = LocalDate.now()
-): Boolean {
-    if (entrant.getCampsiteLists()[RESERVED_CAMPSITES]?.contains(campsiteID) != true) return false
-    val lastDay = reserved.values.flatten().maxOrNull() ?: return false
-    if (!lastDay.isBefore(today)) return false
-    appState.entrants.moveEntrantCampsite(entrant, RESERVED_CAMPSITES, PAST_CAMPSITES, campsiteID)
-    return true
-}
-
-/** Reserved days as text, with back-to-back days joined: "Dec 3 – 5, Dec 9"
- * Convo: https://claude.ai/share/2de68094-e44b-42b2-88e4-d040633c9b1f */
-@RequiresApi(Build.VERSION_CODES.O)
-fun formatReservedDays(days: List<LocalDate>): String {
-    val monthDay = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
-    val runs = mutableListOf<MutableList<LocalDate>>()
-    days.sorted().forEach { day ->
-        val last = runs.lastOrNull()
-        if (last != null && last.last().plusDays(1) == day) last.add(day) else runs.add(mutableListOf(day))
-    }
-    return runs.joinToString(", ") { run ->
-        val first = run.first().format(monthDay)
-        when {
-            run.size == 1 -> first
-            run.first().month == run.last().month -> "$first – ${run.last().dayOfMonth}"
-            else -> "$first – ${run.last().format(monthDay)}"
-        }
-    }
-}
-
 // ----- Entrant list keys + lottery helpers (moved from EntrantMoveCampsiteList.kt) -----
 
 /**
  * Constant Keys of the entrant's campsite lists (as stored in Firestore)
- * Used to subscribe to the three campsites
- * Convo: https://claude.ai/share/e282e67a-f3db-4225-b23d-1cadc614a63f (Cite later)
+ * Used to move lists based on date for Database and Lottery assignments
+ * Model: Opus 5.5
+ * Date: Nov 23, 2026
+ * Prompt: "Can you make make it so Active Campsite and Past Campsites change"
+ * Convo: https://claude.ai/share/e282e67a-f3db-4225-b23d-1cadc614a63f
  */
 const val ACTIVE_CAMPSITES = "Active_Campsites"
 const val PAST_CAMPSITES = "Past_Campsites"
@@ -568,23 +396,145 @@ const val RESERVED_CAMPSITES = "Reserved_Campsites" // Campsites the entrant act
 const val WAITING_LIST = "Waiting_List"
 
 /** List key shown to the user: "Waiting_List" -> "Waiting List"
+ * @param key list from campsite
  * Display Keys without the underscore
+ * Model: Opus 5.5
+ * Date: Nov 23, 2026
+ * Prompt: "Can you make the keys remove their underscore?"
+ * Convo: https://claude.ai/share/e282e67a-f3db-4225-b23d-1cadc614a63f
  */
 fun formatListName(key: String): String = key.replace('_', ' ')
 
-/** Format Lottery date shown on cards: "November 20, 2026" ("Not set" if there is no date) */
+/** Format Lottery date shown on cards: "November 20, 2026" ("Not set" if there is no date)
+ * @param date Date
+ * Model: Opus 5.5
+ * Date: Nov 23, 2026
+ * Prompt: "Can you format the date?"
+ * Convo: https://claude.ai/share/e282e67a-f3db-4225-b23d-1cadc614a63f
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 fun formatLotteryDate(date: LocalDateTime?): String =
     date?.format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.getDefault())) ?: "Not set"
 
 /** Once a campsite's lottery has started, moves it from the entrant's Waiting List to their
  *  Active Campsites list. The entrant stays on the campsite's waitingList, which is the lottery pool.
+ *  @param appState appstate controls app state
+ *  @param entrant Entrant object
+ *  @param campsite campsite to move to
+ *
  *  @return true if anything was moved
+ *
+ * Model: Opus 5.5
+ * Date: Nov 23, 2026
+ * Prompt: "Can you make make it so Active Campsite and Past Campsites change"
+ * Convo: https://claude.ai/share/e282e67a-f3db-4225-b23d-1cadc614a63f
  */
 @RequiresApi(Build.VERSION_CODES.O)
 fun moveToActiveLotteryIfStarted(appState: AppState, entrant: Entrant, campsite: Campsite): Boolean {
-    if (!campsite.isLotteryActive()) return false
+    val now = lotteryNow()
+    val groupID = campsite.sharedLotteryID
+    if (groupID != null) {
+        // Shared lottery: the entry sits on its first (anchor) campsite; move it once the group opens
+        val group = appState.campsites.sharedLotteries.find(groupID) ?: return false
+        if (campsite.campsiteID != group.anchorID || group.gate(now) != WaitlistJoinResult.JOINED) return false
+    } else if (!campsite.isLotteryActive(now.toLocalDate()) ||
+        registrationGate(campsite.getStartDate(), campsite.getEndDate(), campsite.isLotteryDrawn(), now) != WaitlistJoinResult.JOINED) return false
     if (entrant.getCampsiteLists()[WAITING_LIST]?.contains(campsite.campsiteID) != true) return false
     appState.entrants.moveEntrantCampsite(entrant, WAITING_LIST, ACTIVE_CAMPSITES, campsite.campsiteID)
     return true
+}
+
+/** The entrant's booked stay dates in one conversation: location index -> sorted dates.
+ *  Uses the latest decision per location, so declined or changed bookings don't show up.
+ *  @param messages Used to take dates
+ * Model: Opus 5.5
+ * Date: Nov 23, 2026
+ * Prompt: "Can you make it so Active Campsite and Past Campsites change"
+ * Convo: https://claude.ai/share/e282e67a-f3db-4225-b23d-1cadc614a63f
+ */
+@RequiresApi(Build.VERSION_CODES.O)
+internal fun bookedDates(messages: List<ChatMessage>): Map<Int, List<LocalDate>> =
+    messages.map { it.locationIndex }
+        .filter { it >= 0 }
+        .distinct()
+        .sorted()
+        .mapNotNull { location ->
+            latestReservation(messages, location)
+                ?.takeIf { it.type == RESERVATION_CONFIRMED }
+                ?.let { location to it.reservationDates().distinct().sorted() }
+        }
+        .filter { (_, dates) -> dates.isNotEmpty() }
+        .toMap()
+
+/** Groups sorted dates into runs of consecutive days: [5, 6, 7, 10] -> [5..7, 10..10]
+ * @param dates dates
+ * Model: Opus 5.5
+ * Date: Nov 28, 2026
+ * Prompt: "Can you add an info button for dates?"
+ * Convo: https://claude.ai/share/e5566799-ec14-41ff-8dea-3ac3b47d85b1
+ */
+@RequiresApi(Build.VERSION_CODES.O)
+internal fun consecutiveRanges(dates: List<LocalDate>): List<Pair<LocalDate, LocalDate>> {
+    val runs = mutableListOf<Pair<LocalDate, LocalDate>>()
+    dates.distinct().sorted().forEach { date ->
+        val last = runs.lastOrNull()
+        if (last != null && last.second.plusDays(1) == date) runs[runs.lastIndex] = last.first to date
+        else runs += date to date
+    }
+    return runs
+}
+
+/** Popup listing the dates the entrant booked at [campsite], per location, plus a calendar
+ * @param campsite campsite
+ * @param bookings list of dates for a location (key)
+ * @param onDismiss makes it go away
+ * Model: Opus 5.5
+ * Date: Nov 28, 2026
+ * Prompt: "Can you add an info button for dates?"
+ * Convo: https://claude.ai/share/e5566799-ec14-41ff-8dea-3ac3b47d85b1
+ */
+@RequiresApi(Build.VERSION_CODES.O)
+@Composable
+fun BookedDatesDialog(
+    campsite: Campsite?,
+    bookings: Map<Int, List<LocalDate>>,
+    onDismiss: () -> Unit
+) {
+    val format = DateTimeFormatter.ofPattern("MMM d, yyyy", LocalLocale.current.platformLocale)
+    val runs = bookings.mapValues { (_, dates) -> consecutiveRanges(dates) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Your Booked Dates") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                if (runs.isEmpty()) {
+                    Text("No booked dates found for this campsite.", fontSize = 14.sp)
+                    Spacer(Modifier.height(8.dp))
+                }
+                runs.forEach { (location, ranges) ->
+                    Text(
+                        text = campsite?.let { locationName(it, location) } ?: "Location ${location + 1}",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                    ranges.forEach { (start, end) ->
+                        Text(
+                            text = if (start == end) start.format(format)
+                                   else "${start.format(format)} – ${end.format(format)}",
+                            fontSize = 14.sp
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                // Same calendar as the campsite's "Dates" popup, highlighting the booked days
+                AvailableDatesCalendar(
+                    ranges = runs.values.flatten().map { (start, end) -> start.atStartOfDay() to end.atStartOfDay() }
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
 }

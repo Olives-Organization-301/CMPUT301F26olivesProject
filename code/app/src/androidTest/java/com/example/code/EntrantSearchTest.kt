@@ -39,6 +39,7 @@ class EntrantSearchTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
+    // US 01.01.01 - search sorintg
     @Test
     fun testLevenshteinDist() {
         // Test Equality
@@ -60,6 +61,7 @@ class EntrantSearchTest {
     }
 
     // Campsite has been modified, so initialization has been changed
+    // US 01.01.02 - search filtering
     @Test
     fun filterTest() {
         // Fixed test data so every filter has a campsite that passes and one that fails
@@ -131,6 +133,16 @@ class EntrantSearchTest {
         // Later than every start date: only the campsite with no date is left
         assertEquals(listOf("Zion"), names(SearchFilters(fromDate = LocalDateTime.of(2027, 1, 1, 0, 0))))
 
+        // To-date filter (campsite end date must be on or before toDate)
+        // Ends: Banff July 6, Jasper Aug 20, Yosemite June 6. Zion has no dates, so it always matches.
+        // Boundary: end date equal to toDate still matches.
+        assertEquals(listOf("Banff", "Yosemite", "Zion"), names(SearchFilters(toDate = july1.plusDays(5))))
+        assertEquals(listOf("Yosemite", "Zion"), names(SearchFilters(toDate = july1.plusDays(4))))
+        // Earlier than every end date: only the campsite with no date is left
+        assertEquals(listOf("Zion"), names(SearchFilters(toDate = LocalDateTime.of(2026, 1, 1, 0, 0))))
+        // Start and end together: registration window must sit inside the range
+        assertEquals(listOf("Banff", "Zion"), names(SearchFilters(fromDate = july1, toDate = july1.plusDays(30))))
+
         // All filters combined
         val combined = SearchFilters(
             fromDate = july1.plusDays(1),
@@ -189,6 +201,7 @@ class EntrantSearchTest {
         lotteryEndDate = LocalDateTime.of(2026, 7, 6, 0, 0)
     )
 
+    // US 01.01.02 - search testing
     @Test
     fun searchTest() {
         val appState = fakeAppState(
@@ -220,6 +233,58 @@ class EntrantSearchTest {
         assertTrue(banffTop < jasperTop)
     }
 
+    // US 01.01.02 + filtering: search and filters work together on the screen
+    // November 28,th 2026, Claude Opus "can you do filtered searching?"
+    // prompt: https://claude.ai/share/e5566799-ec14-41ff-8dea-3ac3b47d85b1
+    @Test
+    fun searchWithFilter() {
+        val appState = fakeAppState(
+            listOf(
+                testSite("c_1", "Banff Springs", "Canada", 4),
+                testSite("c_2", "Banff Ridge", "USA", 4),
+                testSite("c_3", "Jasper Lake", "Canada", 8)
+            )
+        )
+        composeTestRule.setContent {
+            CampsiteNavController(appState, startDestination = "mainSearchScreen")
+        }
+
+        // No filter: every campsite is listed
+        composeTestRule.onNodeWithText("Banff Springs").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Banff Ridge").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Jasper Lake").assertIsDisplayed()
+
+        // Filter to Canada through the ⚙ popup
+        composeTestRule.onNodeWithText("⚙").performClick()
+        composeTestRule.onNodeWithText("e.g. Canada").performTextInput("Canada")
+        composeTestRule.onNodeWithText("Save").performClick()
+        composeTestRule.waitForIdle()
+
+        // The USA campsite is gone, even though it would match the "Banff" search
+        composeTestRule.onNodeWithText("Banff Ridge").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Banff Springs").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Jasper Lake").assertIsDisplayed()
+
+        // Searching "Banff" still sorts within the filtered list: Banff Springs moves to the top
+        composeTestRule.onNodeWithText("Search for a campsite").performTextInput("Banff")
+        composeTestRule.waitForIdle()
+        val banffTop = composeTestRule.onNodeWithText("Banff Springs").getUnclippedBoundsInRoot().top
+        val jasperTop = composeTestRule.onNodeWithText("Jasper Lake").getUnclippedBoundsInRoot().top
+        assertTrue(banffTop < jasperTop)
+        composeTestRule.onNodeWithText("Banff Ridge").assertDoesNotExist()
+
+        // Add a minimum of 5 guests (the popup keeps Canada): only Jasper Lake (8) is left
+        composeTestRule.onNodeWithText("⚙").performClick()
+        composeTestRule.onNodeWithText("Min").performTextInput("5")
+        composeTestRule.onNodeWithText("Save").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Banff Springs").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Banff Ridge").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Jasper Lake").assertIsDisplayed()
+    }
+
+    // US 01.01.05
     @Test
     fun clickToCampsiteDetails() {
         val appState = fakeAppState(
@@ -243,8 +308,8 @@ class EntrantSearchTest {
         // The details screen shows that campsite's information
         composeTestRule.onNodeWithText("Banff National Park").assertIsDisplayed()
         composeTestRule.onNodeWithText("Parks Canada").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Lottery Begin Date: 2026-07-01").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Lottery End Date: 2026-07-06").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Registration opens: 2026-07-01").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Registration closes: 2026-07-06").assertIsDisplayed()
         composeTestRule.onNodeWithText("Rating: 4.8/5").assertIsDisplayed()
         composeTestRule.onNodeWithText("Max Occupancy: 4").assertIsDisplayed()
         composeTestRule.onNodeWithText("Location: Canada").assertIsDisplayed()

@@ -78,7 +78,7 @@ private val ButtonPurple = Color(0xFF6750A4)
  * Date: Nov 13, 2026
  * I used Sonnet 5.0 in order to integrate the backend
  * Prompt: "Can you integrate the backend with the GUI?"
- * Conversation: https://claude.ai/share/fbdd45b9-ed51-42b6-a072-85a9fb6f5d32   
+ * Conversation: https://claude.ai/share/fbdd45b9-ed51-42b6-a072-85a9fb6f5d32
  * Date: Nov 13, 2026
  * I used Opus 5.5 In order add popups to indicate joining/leaving a list
  * Pormpt: "Can you add a few dialogue boxes for joining/leaving a lottery?"
@@ -87,6 +87,9 @@ private val ButtonPurple = Color(0xFF6750A4)
  * Adding Image, extra widgets and other stuff comes here
  * Conversation: https://claude.ai/share/e282e67a-f3db-4225-b23d-1cadc614a63f
  * Date: Nov 20, 2026
+ *
+ * @param navController control screen switching
+ * @param appState control current App State
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @RequiresApi(Build.VERSION_CODES.O)
@@ -125,13 +128,18 @@ fun CampsiteDetailsScreen(
     }
 
     val campsite = chosenCampsite
+    val liveListing = appState.campsites.campsites.firstOrNull { it.campsiteID == campsite?.campsiteID } ?: campsite
+    val groupID = liveListing?.sharedLotteryID
+    val group = groupID?.let { appState.campsites.sharedLotteries.find(it) }
+    val now by registrationClock()
 
     // Whether this entrant is already on the campsite's waiting list or active lottery
-    var isJoined by remember(campsite, entrant) {
+    var isJoined by remember(campsite, entrant, group?.entrants) {
         val id = appState.userID
         val lists = entrant?.getCampsiteLists()
         mutableStateOf(
-            campsite != null && id != null && (
+            if (groupID != null) id != null && id in group?.entrants.orEmpty()
+            else campsite != null && id != null && (
                 campsite.entrantInList(id) ||
                     lists?.get(WAITING_LIST)?.contains(campsite.campsiteID) == true ||
                     lists?.get(ACTIVE_CAMPSITES)?.contains(campsite.campsiteID) == true
@@ -139,12 +147,16 @@ fun CampsiteDetailsScreen(
         )
     }
     // True while today is within the campsite's lottery dates
-    val lotteryActive = campsite?.isLotteryActive() == true
+    val lotteryActive = group?.gate(now) == WaitlistJoinResult.JOINED ||
+        groupID == null && campsite?.isLotteryActive(now.toLocalDate()) == true
+    val joinAvailability = appState.userID?.let {
+        if (groupID != null) group?.admission(it, now) else liveListing?.waitlistJoinResult(it, now)
+    }
 
     // Once the lottery has started, move this campsite from the entrant's Waiting List to Active Campsites
     // (movedToActiveLottery is state, so the button redraws as "Leave Active Lottery" after the move)
     var movedToActiveLottery by remember(campsite, entrant) { mutableStateOf(false) }
-    LaunchedEffect(campsite, entrant) {
+    LaunchedEffect(campsite, entrant, group, lotteryActive) {
         val c = campsite
         val e = entrant
         if (c != null && e != null && moveToActiveLotteryIfStarted(appState, e, c)) {
@@ -165,14 +177,15 @@ fun CampsiteDetailsScreen(
      * leftActiveLottery:       If lottery is active, check that firestone has cached leaving it
      */
     var isSaving by remember { mutableStateOf(false) }
+    var showRulesDialog by remember(campsite, entrant) { mutableStateOf(false) }
     var showJoinDialog by remember { mutableStateOf(false) }
     var joinSucceeded by remember { mutableStateOf(false) }
+    var joinError by remember { mutableStateOf<String?>(null) }
     var showLeaveDialog by remember { mutableStateOf(false) }
     var leaveSucceeded by remember { mutableStateOf(false) }
     var showDatesDialog by remember { mutableStateOf(false) }
     var joinedActiveLottery by remember { mutableStateOf(false) }
     var leftActiveLottery by remember { mutableStateOf(false) }
-    var showReviewDialog by remember { mutableStateOf(false) }   // Post a Review popup
 
     val owner by produceState<CampsiteOwner?>(
         initialValue = null,
@@ -188,16 +201,15 @@ fun CampsiteDetailsScreen(
         }
     }
 
-    val detailsImage = campsiteDetailsRes(campsite)
-    // White text over the photo, black text on the plain background
-    val textColor = if (detailsImage != null) Color.White else Color.Black
+    val detailsImage = campsite.detailsPhoto()
+    val textColor = Color.White
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf("Details", "Reviews")
 
-    // Entire Interface
-    // Photo background (desaturated + black gradient), or the plain background if there's no image
+    // Entire Interface (Make it background)
     CampsiteImageBackground(
-        imageRes = detailsImage,
+        image = detailsImage,
+        defaultImage = R.drawable.campsite_details,
         fallback = ScreenBackground,
         modifier = Modifier.fillMaxSize()
     ) {
@@ -270,158 +282,217 @@ fun CampsiteDetailsScreen(
                     }
                 }
 
-                // Tab content (takes all space between the tabs and buttons)
-                // Details scrolls as one column; Reviews is its own LazyColumn (can't nest it in a scroll)
-                //
-                when (selectedTab) {
-                    0 -> Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 24.dp, vertical = 16.dp)
-                    ) {
-                        CampsiteDetailsTab(campsite, owner)
+                // Scrollable tab content (takes all space between the tabs and buttons)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 24.dp, vertical = 16.dp)
+                ) {
+                    when (selectedTab) {
+                        0 -> CampsiteDetailsTab(
+                            campsite,
+                            group,
+                            owner,
+                            // Live rating from the synced campsite list, so a new review shows up here
+                            appState.campsites.campsites
+                                .firstOrNull { it.campsiteID == campsite?.campsiteID }?.getRating()
+                                ?: campsite?.getRating()
+                        )
+                        else -> CampsiteReviewsTab(campsite, entrant.takeIf { appState.role == "entrant" }, appState.campsites, textColor)
                     }
-                    else -> CampsiteReviewsTab(
-                        appState = appState,
-                        campsite = campsite,
-                        textColor = textColor,
-                        modifier = Modifier.weight(1f)
-                    )
                 }
 
-                if (selectedTab == 0) {
-                    // Join / Leave Waiting List + possible dates
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        val userID = appState.userID
-                        val currentEntrant = entrant
+                // Join / Leave Waiting List + possible dates
+                if (group != null) {
+                    Text("Shared lottery · ${group.campsiteIDs.size} campsites", modifier = Modifier.padding(horizontal = 16.dp))
+                }
+                // Before the lottery opens, joining puts you on the Waiting List
+                val opens = group?.opens ?: liveListing?.getStartDate()
+                if (opens != null && now.isBefore(opens) && joinAvailability != WaitlistJoinResult.CLOSED) {
+                    Text("Lottery opens ${opens.toLocalDate()} (Alberta time)", modifier = Modifier.padding(horizontal = 16.dp))
+                }
+                (if (groupID != null) group?.capacity else liveListing?.waitlistCapacity)?.let { capacity ->
+                    Text(
+                        "Waitlist: ${group?.entrants?.size ?: liveListing?.getWaitingList()?.size ?: 0}/$capacity",
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    val userID = appState.userID
+                    val currentEntrant = entrant
 
-                        if (campsite != null && userID != null && isJoined) {
-                            // Which of the entrant's lists the campsite is on (the campsite itself only has a waitingList)
-                            val inActiveLottery = movedToActiveLottery ||
-                                currentEntrant?.getCampsiteLists()?.get(ACTIVE_CAMPSITES)
-                                    ?.contains(campsite.campsiteID) == true
-                            // Button that handles you joining the active list or not
-                            Button(
-                                enabled = !isSaving,
-                                onClick = {
-                                    isSaving = true
-                                    leftActiveLottery = inActiveLottery
-                                    val onLeft: (Boolean) -> Unit = { ok ->
-                                        isSaving = false
-                                        leaveSucceeded = ok
-                                        if (ok) isJoined = false
-                                        showLeaveDialog = true
-                                    }
-                                    appState.campsites.removeFromWaitingList(campsite, userID, onLeft)
-                                    if (currentEntrant != null) {
-                                        appState.entrants.removeEntrantCampsite(
-                                            currentEntrant,
-                                            if (inActiveLottery) ACTIVE_CAMPSITES else WAITING_LIST,
-                                            campsite.campsiteID
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.buttonColors(containerColor = ButtonPurple)
-                            ) {
-                                Box(modifier = Modifier.size(18.dp).background(Color.White, CircleShape))
-                                Spacer(modifier = Modifier.size(8.dp))
-                                Text(
-                                    if (inActiveLottery) "Leave Active Lottery" else "Leave Waiting List",
-                                    fontSize = 14.sp,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        } else {
-                            Button(
-                                enabled = campsite != null && currentEntrant != null && userID != null && !isSaving,
-                                onClick = {
-                                    if (campsite != null && userID != null && currentEntrant != null) {
-                                        isSaving = true
-                                        joinedActiveLottery = lotteryActive
-                                        // 2. entrant doc: campsiteLists.<list> += campsiteID
-                                        val addToEntrant: (Boolean) -> Unit = { campsiteOk ->
-                                            appState.entrants.addEntrantCampsite(
-                                                currentEntrant,
-                                                if (lotteryActive) ACTIVE_CAMPSITES else WAITING_LIST,
+                    if (campsite != null && userID != null && isJoined) {
+                        // Which of the entrant's lists the campsite is on (the campsite itself only has a waitingList)
+                        val inActiveLottery = movedToActiveLottery ||
+                            currentEntrant?.getCampsiteLists()?.get(ACTIVE_CAMPSITES)
+                                ?.contains(campsite.campsiteID) == true
+                        // Button that handles you joining the active list or not
+                        Button(
+                            enabled = !isSaving && joinAvailability in listOf(WaitlistJoinResult.JOINED, WaitlistJoinResult.FULL),
+                            onClick = {
+                                // Remove or Add someone in the active list, handled as one button
+                                isSaving = true
+                                leftActiveLottery = inActiveLottery
+                                val onLeft: (Boolean) -> Unit = { ok ->
+                                    isSaving = false
+                                    leaveSucceeded = ok
+                                    if (ok) {
+                                        isJoined = false
+                                        if (group != null) {
+                                            currentEntrant?.removeCampsite(ACTIVE_CAMPSITES, group.anchorID)
+                                        } else currentEntrant?.let {
+                                            appState.entrants.removeEntrantCampsite(
+                                                it,
+                                                if (inActiveLottery) ACTIVE_CAMPSITES else WAITING_LIST,
                                                 campsite.campsiteID
-                                            ) { entrantOk ->
-                                                isSaving = false
-                                                joinSucceeded = campsiteOk && entrantOk
-                                                if (joinSucceeded) isJoined = true
-                                                showJoinDialog = true
-                                            }
+                                            )
                                         }
-                                        // 1. campsite doc: waitingList += entrantID (same list before or during the lottery)
-                                        appState.campsites.addToWaitingList(campsite, userID, addToEntrant)
                                     }
-                                },
-                                modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.buttonColors(containerColor = ButtonPurple)
-                            ) {
-                                Box(modifier = Modifier.size(18.dp).background(Color.White, CircleShape))
-                                Spacer(modifier = Modifier.size(8.dp))
-                                Text(
-                                    when {
-                                        isSaving -> "Joining…"
-                                        lotteryActive -> "Join Active Lottery"
-                                        else -> "Join Waiting List"
-                                    },
-                                    fontSize = 14.sp,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
-
-                        // Possible dates for this campsite
-                        OutlinedButton(
-                            enabled = campsite != null,
-                            onClick = { showDatesDialog = true },
-                            border = BorderStroke(1.dp, textColor),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = textColor)
+                                    showLeaveDialog = true
+                                }
+                                if (group == null) {
+                                    appState.campsites.removeFromWaitingList(campsite, userID, onLeft)
+                                } else {
+                                    appState.campsites.sharedLotteries.updateEntry(group.id, userID, join = false)
+                                        .addOnCompleteListener { onLeft(it.isSuccessful && it.result == WaitlistJoinResult.JOINED) }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = ButtonPurple)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.DateRange,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Box(modifier = Modifier.size(18.dp).background(Color.White, CircleShape))
                             Spacer(modifier = Modifier.size(8.dp))
-                            Text("Dates", fontSize = 14.sp)
+                            Text(
+                                // Text to change button
+                                when {
+                                    joinAvailability == WaitlistJoinResult.CLOSED -> "Registration closed"
+                                    joinAvailability == WaitlistJoinResult.NOT_OPEN -> "Registration not open"
+                                    inActiveLottery -> "Leave Active Lottery"
+                                    else -> "Leave Waiting List"
+                                },
+                                fontSize = 14.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    } else {
+                        Button(
+                            enabled = currentEntrant != null && joinAvailability == WaitlistJoinResult.JOINED && !isSaving,
+                            onClick = { showRulesDialog = true },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(containerColor = ButtonPurple)
+                        ) {
+                            Box(modifier = Modifier.size(18.dp).background(Color.White, CircleShape))
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text(
+                                when {
+                                    isSaving -> "Joining…"
+                                    joinAvailability == WaitlistJoinResult.FULL -> "Waitlist is full"
+                                    joinAvailability == WaitlistJoinResult.CLOSED -> "Registration closed"
+                                    joinAvailability == WaitlistJoinResult.NOT_OPEN -> "Registration not open"
+                                    groupID != null && group == null -> "Loading lottery…"
+                                    group != null -> "Join Shared Lottery"
+                                    lotteryActive -> "Join Active Lottery"
+                                    else -> "Join Waiting List"
+                                },
+                                fontSize = 14.sp,
+                                textAlign = TextAlign.Center
+                            )
                         }
                     }
-                } else {
-                    // Reviews tab: one button to post (or edit) this entrant's review
-                    val reviewer = appState.userID
-                    val myReview = if (campsite != null && reviewer != null)
-                        appState.reviews.reviewBy(reviewer, campsite.campsiteID) else null
-                    Button(
-                        enabled = campsite != null && reviewer != null,
-                        onClick = { showReviewDialog = true },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp)
-                            .testTag("postReviewButton"),
-                        colors = ButtonDefaults.buttonColors(containerColor = ButtonPurple)
+
+                    // Possible dates for this campsite
+                    OutlinedButton(
+                        enabled = campsite != null,
+                        onClick = { showDatesDialog = true },
+                        border = BorderStroke(1.dp, textColor),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = textColor)
                     ) {
-                        Text(if (myReview != null) "Edit Your Review" else "Post a Review", fontSize = 14.sp)
+                        Icon(
+                            imageVector = Icons.Default.DateRange,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text("Dates", fontSize = 14.sp)
                     }
                 }
             }
         }
     }
 
-    // Confirmation popup after pressing "Join Waiting List"
+    val userID = appState.userID
+    val registeringEntrant = entrant
+    if (showRulesDialog && campsite != null && registeringEntrant != null && userID != null && !isJoined) {
+        CampsiteRulesDialog(
+            campsiteName = campsite.getName(),
+            rules = campsite.getRules(),
+            onDecline = { showRulesDialog = false },
+            onAgree = {
+                if (showRulesDialog && !isSaving) {
+                    showRulesDialog = false
+                    isSaving = true
+                    joinError = null
+                    joinedActiveLottery = lotteryActive
+                    // 2. entrant doc: campsiteLists.<list> += campsiteID
+                    val addToEntrant: (WaitlistJoinResult) -> Unit = { result ->
+                        if (result != WaitlistJoinResult.JOINED) {
+                            isSaving = false
+                            joinSucceeded = false
+                            joinError = when (result) {
+                                WaitlistJoinResult.FULL -> "Waitlist is full"
+                                WaitlistJoinResult.CLOSED -> "Registration closed"
+                                WaitlistJoinResult.NOT_OPEN -> "Registration is not open yet"
+                                else -> null
+                            }
+                            showJoinDialog = true
+                        } else appState.entrants.addEntrantCampsite(
+                            registeringEntrant,
+                            if (lotteryActive) ACTIVE_CAMPSITES else WAITING_LIST,
+                            campsite.campsiteID
+                        ) { entrantOk ->
+                            isSaving = false
+                            joinSucceeded = entrantOk
+                            if (joinSucceeded) isJoined = true
+                            showJoinDialog = true
+                        }
+                    }
+                    // 1. campsite doc: waitingList += entrantID (same list before or during the lottery)
+                    if (groupID == null) {
+                        appState.campsites.addToWaitingList(campsite, userID, addToEntrant)
+                    } else if (group != null) {
+                        appState.campsites.sharedLotteries.updateEntry(group.id, userID, join = true)
+                            .addOnCompleteListener { result ->
+                                val outcome = if (result.isSuccessful) result.result else WaitlistJoinResult.FAILED
+                                if (outcome == WaitlistJoinResult.JOINED) {
+                                    // Same list updateEntry wrote to: Waiting List before it opens
+                                    registeringEntrant.addCampsite(
+                                        if (lotteryActive) ACTIVE_CAMPSITES else WAITING_LIST, group.anchorID
+                                    )
+                                    isSaving = false
+                                    joinSucceeded = true
+                                    isJoined = true
+                                    showJoinDialog = true
+                                } else addToEntrant(outcome)
+                            }
+                    } else addToEntrant(WaitlistJoinResult.FAILED)
+                }
+            }
+        )
+    }
+
+    // Confirmation popup after the registration attempt
     if (showJoinDialog) {
         JoinWaitingListDialog(
             success = joinSucceeded,
             campsiteName = campsite?.getName(),
             activeLottery = joinedActiveLottery,
+            failureMessage = joinError,
             onDismiss = { showJoinDialog = false }
         )
     }
@@ -431,23 +502,6 @@ fun CampsiteDetailsScreen(
         AvailableDatesDialog(
             ranges = campsite?.getVacationStartTimes().orEmpty(),
             onDismiss = { showDatesDialog = false }
-        )
-    }
-
-    // "Post a Review" popup (or "Edit Your Review" if this entrant already posted one)
-    val reviewerID = appState.userID
-    if (showReviewDialog && campsite != null && reviewerID != null) {
-        val existing = appState.reviews.reviewBy(reviewerID, campsite.campsiteID)
-        ReviewComposerDialog(
-            title = if (existing != null) "Edit Your Review" else "Post a Review",
-            submitLabel = if (existing != null) "Save Review" else "Submit Review",
-            initialRating = existing?.rating ?: 5,
-            initialText = existing?.review.orEmpty(),
-            onDismiss = { showReviewDialog = false },
-            onSubmit = { rating, text ->
-                postReview(appState, campsite, reviewerID, existing, rating, text)
-                showReviewDialog = false
-            }
         )
     }
 
@@ -462,28 +516,76 @@ fun CampsiteDetailsScreen(
     }
 }
 
-// TODO: Cite Properly https://claude.ai/share/e282e67a-f3db-4225-b23d-1cadc614a63f
-/** First location as "Country, Province, City", plus how many other locations there are */
+/** First location as "Country, Province, City", plus how many other locations there are
+ * Model: Opus 5.5
+ * Date: 
+ */
 private fun locationText(campsite: Campsite): String = campsite.getLocationSummary()
 
-/** Details tab: owner, lottery dates, rating, occupancy, location and description */
+/**
+ * Displays the campsite's published rules before registration or booking. Agreement becomes available
+ * when the final rule is in view. Dismissing the dialog follows the same path as Decline.
+ *
+ * Codex prompt: "let it be that after an entrant chooses a campsite, a pop up appears of the
+ * rules and policies, and they have to scroll to the bottom, and then click agree and if they
+ * choose to decline, let the campsite be there but its just a glorified back function and
+ * they are not registered in the campsite's registration"
+ */
+@Composable
+internal fun CampsiteRulesDialog(
+    campsiteName: String,
+    rules: List<String>,
+    onDecline: () -> Unit,
+    onAgree: () -> Unit,
+) {
+    val scrollState = rememberScrollState()
+    val atBottom = scrollState.viewportSize > 0 && scrollState.value == scrollState.maxValue
+    val publishedRules = rules.filter { it.isNotBlank() }
+
+    AlertDialog(
+        onDismissRequest = onDecline,
+        title = { Text("Rules and policies for $campsiteName") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(scrollState),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (publishedRules.isEmpty()) {
+                    Text("This campsite has no published rules or policies.")
+                } else {
+                    publishedRules.forEach { rule -> Text(rule) }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = atBottom, onClick = onAgree) { Text("Agree") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDecline) { Text("Decline") }
+        }
+    )
+}
+
+/** Details tab: owner, lottery dates, rating, occupancy, location and description
+
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
-private fun CampsiteDetailsTab(campsite: Campsite?, owner: CampsiteOwner?) {
+private fun CampsiteDetailsTab(campsite: Campsite?, group: SharedLottery?, owner: CampsiteOwner?, rating: Float?) {
     // This is where the DETAILS are
     Text(owner?.username ?: "", fontWeight = FontWeight.Bold, fontSize = 18.sp)
     Text(
-        "Lottery Begin Date: ${campsite?.getStartDate()?.toLocalDate() ?: ""}",
+        "Registration opens: ${(group?.opens ?: campsite?.getStartDate())?.toLocalDate() ?: ""}",
         fontWeight = FontWeight.Medium,
         fontSize = 18.sp
     )
     Text(
-        "Lottery End Date: ${campsite?.getEndDate()?.toLocalDate() ?: ""}",
+        "Registration closes: ${(group?.closes ?: campsite?.getEndDate())?.toLocalDate() ?: ""}",
         fontWeight = FontWeight.Medium,
         fontSize = 18.sp
     )
     Text(
-        "Rating: ${campsite?.getRating()?.let { "$it/5" } ?: ""}",
+        "Rating: ${rating?.let { "${"%.1f".format(it)}/5" } ?: "No reviews yet"}",
         fontWeight = FontWeight.Medium,
         fontSize = 18.sp
     )
@@ -527,6 +629,10 @@ internal val CalendarHighlight = Color(0xFFBBDEFB)
 /** Test hook: true when a calendar day is drawn highlighted */
 val DayHighlightedKey = SemanticsPropertyKey<Boolean>("DayHighlighted")
 var SemanticsPropertyReceiver.dayHighlighted by DayHighlightedKey
+val DayBackgroundColorKey = SemanticsPropertyKey<Color>("DayBackgroundColor")
+var SemanticsPropertyReceiver.dayBackgroundColor by DayBackgroundColorKey
+val DayTextColorKey = SemanticsPropertyKey<Color>("DayTextColor")
+var SemanticsPropertyReceiver.dayTextColor by DayTextColorKey
 
 /** True if [date] falls inside any start/end pair (both ends included) */
 @RequiresApi(Build.VERSION_CODES.O)
@@ -540,12 +646,13 @@ fun isDateAvailable(date: LocalDate, ranges: List<Pair<LocalDateTime, LocalDateT
 @Composable
 fun AvailableDatesDialog(
     ranges: List<Pair<LocalDateTime, LocalDateTime>>,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    title: String = "Available Dates"
 ) {
     // Showcase available dates through popup calendar
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Available Dates") },
+        title = { Text(title) },
         text = {
             Column {
                 if (ranges.isEmpty()) {
@@ -661,6 +768,8 @@ private fun CalendarDay(
      * shape            - Get the rounded Corner for the highlighter
      */
     val highlighted = isDateAvailable(date, ranges)
+    val backgroundColor = if (highlighted) CalendarHighlight else Color.Transparent
+    val textColor = if (highlighted) Color.Black else LocalContentColor.current.copy(alpha = 0.5f)
     val roundStart = !isDateAvailable(date.minusDays(1), ranges) ||
         date.dayOfWeek == DayOfWeek.SUNDAY || date.dayOfMonth == 1
     val roundEnd = !isDateAvailable(date.plusDays(1), ranges) ||
@@ -679,14 +788,18 @@ private fun CalendarDay(
             .padding(vertical = 2.dp)
             .then(if (highlighted) Modifier.background(CalendarHighlight, shape) else Modifier)
             .testTag("calendarDay_$date")
-            .semantics { dayHighlighted = highlighted },
+            .semantics {
+                dayHighlighted = highlighted
+                dayBackgroundColor = backgroundColor
+                dayTextColor = textColor
+            },
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = date.dayOfMonth.toString(),
             fontSize = 14.sp,
             fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Normal,
-            color = if (highlighted) Color.Black else LocalContentColor.current.copy(alpha = 0.5f)
+            color = textColor
         )
     }
 }
@@ -705,7 +818,8 @@ fun JoinWaitingListDialog(
     success: Boolean,
     campsiteName: String?,
     onDismiss: () -> Unit,
-    activeLottery: Boolean = false   // true when joining the active lottery instead of the waiting list
+    activeLottery: Boolean = false,   // true when joining the active lottery instead of the waiting list
+    failureMessage: String? = null,
 ) {
     val listName = if (activeLottery) "active lottery" else "waiting list"
     AlertDialog(
@@ -725,7 +839,7 @@ fun JoinWaitingListDialog(
                     "You've joined the $listName for ${campsiteName ?: "this campsite"}. " +
                         "You'll be notified if you're selected in the lottery."
                 else
-                    "Something went wrong while joining the $listName. Please try again."
+                    failureMessage ?: "Something went wrong while joining the $listName. Please try again."
             )
         },
         confirmButton = {

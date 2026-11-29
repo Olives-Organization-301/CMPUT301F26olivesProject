@@ -14,13 +14,21 @@ data class SearchFilters(
     val fromDate: LocalDateTime? = null,
     val country: String = "",
     val minGuests: Int? = null,
-    val maxGuests: Int? = null
+    val maxGuests: Int? = null,
+    val toDate: LocalDateTime? = null
 ) {
     // Search filter has been modified in order to accomodate for country filtering, and Peak Occupancy change.
-    fun matches(campsite: Campsite): Boolean =
+    // fromDate: registration must open on or after it. toDate: registration must close on or before it.
+    // A campsite with no start/end date set is never excluded by the date filters.
+    fun matches(
+        campsite: Campsite,
+        registrationStart: LocalDateTime? = campsite.getStartDate(),
+        registrationEnd: LocalDateTime? = campsite.getEndDate()
+    ): Boolean =
         (country.isBlank() ||
                 campsite.getCoordinates().any { it.getCountry().equals(country, ignoreCase = true) }) &&
-                (fromDate?.let { f -> campsite.getStartDate()?.let { it >= f } ?: true } ?: true) &&
+                (fromDate?.let { f -> registrationStart?.let { it >= f } ?: true } ?: true) &&
+                (toDate?.let { t -> registrationEnd?.let { it <= t } ?: true } ?: true) &&
                 (minGuests?.let { campsite.getPeakOccupancy() >= it } ?: true) &&
                 (maxGuests?.let { campsite.getPeakOccupancy() <= it } ?: true)
 }

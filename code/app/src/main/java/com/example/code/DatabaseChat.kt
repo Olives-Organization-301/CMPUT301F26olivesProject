@@ -5,6 +5,7 @@ import com.example.code.classes.ChatMessage
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.firestore
 
 /** # Database Chat
@@ -14,8 +15,7 @@ import com.google.firebase.firestore.firestore
  *  Prompt: "Create a Firestore database class for real-time chat message synchronization"
  *
  */
-class DatabaseChat {
-    private val db = Firebase.firestore
+class DatabaseChat(private val db: FirebaseFirestore = Firebase.firestore) {
     private val messagesRef = db.collection("messages")
     private val _messages = mutableStateListOf<ChatMessage>()
 
@@ -58,8 +58,9 @@ class DatabaseChat {
                 type = doc.get("type")?.toString()?.ifBlank { null } ?: MESSAGE_TEXT,
                 locationIndex = asLong(doc.get("locationIndex"))?.toInt() ?: -1,
                 sentAt = asLong(doc.get("sentAt")) ?: 0L,
-                reservedDates = (doc.get("reservedDates") as? List<*>)
-                    ?.mapNotNull { it?.toString() }.orEmpty()
+                stayDates = (doc.get("stayDates") as? List<*>)?.filterIsInstance<String>().orEmpty(),
+                lotteryID = doc.getString("lotteryID").orEmpty(),
+                rulesAcknowledged = asBoolean(doc.get("rulesAcknowledged")) ?: false
             )
         } catch (e: Exception) {
             android.util.Log.e("DB", "could not read message ${doc.id}", e)
@@ -91,15 +92,6 @@ class DatabaseChat {
             _messages.add(message)
         }
         messagesRef.document(id).set(message)
-    }
-
-    /** Overwrites an existing message (same messageID), e.g. new dates on a confirmed reservation
-     * Prompt: https://claude.ai/share/2de68094-e44b-42b2-88e4-d040633c9b1f */
-    fun updateMessage(message: ChatMessage) {
-        if (message.messageID.isBlank()) return addMessage(message)
-        val index = _messages.indexOfFirst { it.messageID == message.messageID }
-        if (index != -1) _messages[index] = message else _messages.add(message)
-        messagesRef.document(message.messageID).set(message)
     }
 
     /** Every message between [entrantID] and [campsiteID], oldest first

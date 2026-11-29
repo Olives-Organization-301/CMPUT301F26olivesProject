@@ -1,11 +1,44 @@
+/**
+ * Campsite owner screens and workflows.
+ *
+ * [CampsiteOwnerLoginScreen]    Owner sign-up and login. Supports US 02.01.01.
+ * [CampsiteOwnerMainScreen]     Owner campsite dashboard and management actions:
+ *                               US 02.01.02–02.01.04, US 02.02.01, US 02.03.01,
+ *                               US 02.04.01–02.04.08, US 02.05.01, US 02.06.01,
+ *                               US 02.07.01–02.07.03, US 02.08.01, US 02.09.01,
+ *                               US 02.10.01–02.10.02, and US 02.12.01.
+ * [AddEditCampsite]             Register a campsite and create or update its details:
+ *                               name, location, amenities, occupancy, map coordinates,
+ *                               optional image, tags, and rules. Supports US 02.01.01–02.01.03.
+ * [LotteryDialog]               Configure individual and shared lottery listings, periods,
+ *                               participating campsites, winner count, and optional waitlist
+ *                               capacity. Supports US 02.04.01–02.04.08.
+ * [NotificationDialog]          Send messages to lottery waitlist entrants and view sent
+ *                               notifications. Supports US 02.10.01–02.10.02.
+ * [CampsiteOwnerProfileScreen]  View and manage campsite owner profile details.
+ * [EditCampsiteOwnerProfileDialog] Edit owner contact information and profile image.
+ * [QRCodeImage]                 Display the unique campsite QR code. Supports US 02.02.01.
+ *
+ * Reservation actions on the dashboard support viewing currently booked dates
+ * (US 02.06.01), active, past, and cancelled reservations (US 02.07.01–02.07.03),
+ * rejecting a reservation (US 02.08.01), and messaging a reserving user (US 02.12.01).
+ * Lottery waitlist tools support viewing entrants (US 02.09.01) and automatic winner
+ * selection after registration closes (US 02.05.01).
+ */
 package com.example.code
 
 import android.app.DatePickerDialog
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +52,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -29,26 +63,39 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import androidx.compose.ui.platform.testTag
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.font.FontWeight
 import androidx.navigation.NavController
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -63,48 +110,103 @@ import java.util.Calendar
 import java.util.Date
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.window.DialogProperties
 import com.example.code.classes.Alert
 import com.example.code.classes.AppState
 import com.example.code.classes.Campsite
 import com.example.code.classes.CampsiteOwner
+import com.example.code.classes.ChatMessage
 import com.example.code.classes.Coordinates
-import com.example.code.classes.PreviewCampsite
-import com.example.code.classes.WaitlistEntrant
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
+import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
-/** # Search Screen
- *  Implementation of the Entrants' Main Screen as seen in the Figma.
- *
- *  Prototype was gained from this conversation with Claude Sonnet 5.0:
- *  https://claude.ai/chat/fa52c57a-03b0-486b-b988-87d2f36ff18a
- *  Prompt: "How do I Correctly pad this Main screen? How do I make the Cards?"
- *
- */
-//https://claude.ai/share/a95788a4-8990-40f1-95c7-b5a744a1e94d: Prompt:I need to make a button to be able to go to campsitechatscreen
+import java.time.ZoneId
+import java.util.UUID
 
-// From Gabe; I edited Campsite Details in order to change the dates of the campsites,
-// so it requires this API for date parsing
+data class OwnerThemeColors(
+    val gradient: List<Color>,
+    val title: Color,
+    val subtitle: Color,
+    val footer: Color,
+    val primaryButton: Color,
+    val primaryText: Color,
+    val secondaryButton: Color,
+    val secondaryText: Color
+)
+
+private val OwnerLightColors = OwnerThemeColors(
+    gradient = listOf(Color(0xFFFFF8EE), Color(0xFFFDE8CB)),
+    title = Color(0xFF2B1B17),
+    subtitle = Color(0xFF7A6A62),
+    footer = Color(0xFF1A1A1A),
+    primaryButton = Color(0xFF45238A),
+    primaryText = Color.White,
+    secondaryButton = Color(0xFF6B49B0),
+    secondaryText = Color.White
+)
+
+private val OwnerDarkColors = OwnerThemeColors(
+    gradient = listOf(Color(0xFF101828), Color(0xFF1F2B45)),
+    title = Color.White,
+    subtitle = Color(0xFF9AA5BD),
+    footer = Color.White,
+    primaryButton = Color(0xFFFFB84D),
+    primaryText = Color(0xFF1A1A1A),
+    secondaryButton = Color(0xFFFFE7BF),
+    secondaryText = Color(0xFF1A1A1A)
+)
+
+/**
+ * Campsite owner dashboard for managing owned campsites, lottery listings, reservations,
+ * entrant notifications, and campsite QR codes.
+ *
+ * Supports US 02.01.03 (update details), US 02.01.04 (view details), US 02.02.01 (QR code),
+ * US 02.03.01 (view owned campsites), US 02.04.01–02.04.08 (create and update individual
+ * or shared lottery listings, registration and booking periods, winner count, and waitlist
+ * capacity), US 02.05.01 (draw winners after registration closes), US 02.06.01 (view booked
+ * dates), US 02.07.01–02.07.03 (active, past, and cancelled reservations), US 02.08.01
+ * (reject reservations), US 02.09.01 (view waitlist entrants), US 02.10.01–02.10.02
+ * (send and review notifications), and US 02.12.01 (message a reserving user).
+ *
+ * @param navController Navigation controller used to open related owner screens.
+ * @param appState Shared application state containing the signed-in owner and repositories.
+ * @param darkTheme Whether the dashboard uses its dark color palette.
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
-fun CampsiteOwnerMainScreen(navController: NavController, appState: AppState) {
+fun CampsiteOwnerMainScreen(
+    navController: NavController,
+    appState: AppState,
+    darkTheme: Boolean = isSystemInDarkTheme()
+) {
     val context = LocalContext.current
     var searchString by remember { mutableStateOf("") }
-    var showAdd by remember { mutableStateOf(false) }
-    var showAccountDialog by remember { mutableStateOf(false) }
+    var newCampsiteRules by remember(appState.userID) { mutableStateOf<List<String>?>(null) }
+    var loadingDefaultRules by remember(appState.userID) { mutableStateOf(false) }
+    var creatingCampsite by remember(appState.userID) { mutableStateOf(false) }
     var showQRCodeDialog by remember { mutableStateOf(false) }
-    var selectedQRCampsite by remember { mutableStateOf<PreviewCampsite?>(null) }
+    var selectedQRCampsite by remember { mutableStateOf<Campsite?>(null) }
     var ownerName by remember { mutableStateOf("Campsite Owner") }
     var currentOwnerObj by remember { mutableStateOf<CampsiteOwner?>(null) }
-    var showEdit by remember { mutableStateOf<PreviewCampsite?>(null) }
-    var showLottery by remember { mutableStateOf<PreviewCampsite?>(null) }
-    var showAlert by remember { mutableStateOf<PreviewCampsite?>(null) }
+    var showEdit by remember { mutableStateOf<Campsite?>(null) }
+    var showLottery by remember { mutableStateOf<Campsite?>(null) }
+    var savingLottery by remember { mutableStateOf(false) }
+    var showAlert by remember { mutableStateOf<Campsite?>(null) }
+    var showReservations by remember { mutableStateOf<Campsite?>(null) }
+    var showReservationList by remember(appState.userID) { mutableStateOf(false) }
     val format = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
 
+    val colors = if (darkTheme) OwnerDarkColors else OwnerLightColors
+
+    // The owner's campsites, as loaded when the screen opens (plus ones added/edited here)
     val previewCampsites = remember {
-        mutableStateListOf<PreviewCampsite>()
+        mutableStateListOf<Campsite>()
     }
 
-    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     // Load real campsites and owner name using viewCampsites function
     LaunchedEffect(appState.userID) {
@@ -118,42 +220,14 @@ fun CampsiteOwnerMainScreen(navController: NavController, appState: AppState) {
                             owner.viewCampsites(appState.campsites) { campsites ->
                                 mainHandler.post {
                                     previewCampsites.clear()
-                                    for (c in campsites) {
-                                        val cName = try { c.getName().ifBlank { "Campsite" } } catch (e: Exception) { "Campsite" }
-                                        val cLoc = try { c.getMainCoordinates()?.getCity()?.ifBlank { "Location" } ?: "Location" } catch (e: Exception) { "Location" }
-                                        previewCampsites.add(
-                                            PreviewCampsite(
-                                                name = cName,
-                                                location = cLoc,
-                                                startMillis = null,
-                                                endMillis = null,
-                                                startMillisRegis = null,
-                                                endMillisRegis = null,
-                                                waitingList = emptyList()
-                                            )
-                                        )
-                                    }
+                                    previewCampsites.addAll(campsites)
                                 }
                             }
                         } else {
                             appState.campsites.getCampsitesForOwner(ownerID) { campsites ->
                                 mainHandler.post {
                                     previewCampsites.clear()
-                                    for (c in campsites) {
-                                        val cName = try { c.getName().ifBlank { "Campsite" } } catch (e: Exception) { "Campsite" }
-                                        val cLoc = try { c.getMainCoordinates()?.getCity()?.ifBlank { "Location" } ?: "Location" } catch (e: Exception) { "Location" }
-                                        previewCampsites.add(
-                                            PreviewCampsite(
-                                                name = cName,
-                                                location = cLoc,
-                                                startMillis = null,
-                                                endMillis = null,
-                                                startMillisRegis = null,
-                                                endMillisRegis = null,
-                                                waitingList = emptyList()
-                                            )
-                                        )
-                                    }
+                                    previewCampsites.addAll(campsites)
                                 }
                             }
                         }
@@ -168,111 +242,217 @@ fun CampsiteOwnerMainScreen(navController: NavController, appState: AppState) {
     val filteredCampsites = if (searchString.isBlank()) {
         previewCampsites
     } else {
-        previewCampsites.filter { it.name.contains(searchString, ignoreCase = true) }
+        previewCampsites.filter { it.getName().contains(searchString, ignoreCase = true) }
     }
 
-    // Column Wrapping the Search/Card Screens and Menu bar
-    Column(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.horizontalGradient(colors.gradient))
+            .systemBarsPadding()
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
 
-        Box(modifier = Modifier.weight(1f)) {
+            Box(modifier = Modifier.weight(1f)) {
 
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
-                // To avoid clipping it into the top of the screen
-                Spacer(Modifier.height(48.dp))
-
-                // Signed in owner verification banner
-                Text(
-                    text = "Signed in as: $ownerName",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    color = Color(0xFF274690),
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
-
-                // Search Bar
-                TextField(
-                    value = searchString,
-                    onValueChange = { searchString = it },
-                    label = { Text("Search for your campsite") },
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 16.dp)
-                )
-
-                // The Cards of Campsites
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(vertical = 12.dp)
+                        .fillMaxSize()
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
                 ) {
-                    items(filteredCampsites) { preview ->
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(120.dp),
-                            shape = RoundedCornerShape(24.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFFB0B0B0))
-                        ) {
-                            Row(
+                    // Signed in owner verification banner
+                    Text(
+                        text = "Signed in as: $ownerName",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        color = colors.title,
+                        modifier = Modifier.padding(bottom = 12.dp, top = 8.dp)
+                    )
+
+                    // Search Bar
+                    TextField(
+                        value = searchString,
+                        onValueChange = { searchString = it },
+                        placeholder = { Text("Search for your campsite", color = colors.subtitle) },
+                        shape = RoundedCornerShape(28.dp),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = colors.title.copy(alpha = 0.06f),
+                            unfocusedContainerColor = colors.title.copy(alpha = 0.04f),
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            focusedTextColor = colors.title,
+                            unfocusedTextColor = colors.title
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                    )
+
+                    // The Cards of Campsites
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(vertical = 12.dp)
+                    ) {
+                        items(filteredCampsites) { preview ->
+                            val matchedCampsite = appState.campsites.campsites.firstOrNull {
+                                it.campsiteID == preview.campsiteID
+                            }
+                            // Prefer the live copy, so saved lottery dates and photos show up straight away
+                            val site = matchedCampsite ?: preview
+                            val shared = site.sharedLotteryID?.let { appState.campsites.sharedLotteries.find(it) }
+                            val thumbnail = matchedCampsite.thumbnailPhoto() ?: preview.thumbnailPhoto()
+
+                            Card(
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .fillMaxWidth()
+                                    .height(135.dp),
+                                shape = RoundedCornerShape(24.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFFB0B0B0))
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(96.dp)
-                                        .background(Color.DarkGray, RoundedCornerShape(16.dp))
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(preview.name, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
-                                    Text(preview.location, color = Color.White)
-                                    Text("Entry: " + (preview.startMillis?.let { format.format(Date(it)) } ?: "Not set"), color = Color.White)
-                                    Text("End: " + (preview.endMillis?.let { format.format(Date(it)) } ?: "Not set"), color = Color.White)
-                                }
-
-                                Spacer(Modifier.width(8.dp))
-
-                                Column(
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    horizontalAlignment = Alignment.End
+                                CampsiteImageBackground(
+                                    image = thumbnail,
+                                    defaultImage = R.drawable.campsite_thumbnail,
+                                    fallback = Color(0xFFB0B0B0),
+                                    modifier = Modifier.fillMaxSize()
                                 ) {
-                                    Button(onClick = { showEdit = preview }) { Text("  Edit  ", maxLines = 1) }
-                                    Button(onClick = { showLottery = preview }) { Text("Lottery", maxLines = 1) }
-                                    Button(onClick = { showAlert = preview }) { Text(" Alert ", maxLines = 1)}
+                                    CompositionLocalProvider(
+                                        LocalContentColor provides Color.White
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(preview.getName().ifBlank { "Campsite" }, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
+                                                Text(preview.ownerLocation(), fontSize = 12.sp, color = Color.White.copy(alpha = 0.9f))
+                                                Text("Entry: " + ((shared?.opens ?: site.getStartDate())?.pickerMillis()?.let { format.format(Date(it)) } ?: "Not set"), fontSize = 11.sp, color = Color.White.copy(alpha = 0.8f))
+                                                Text("End: " + ((shared?.closes ?: site.getEndDate())?.pickerMillis()?.let { format.format(Date(it)) } ?: "Not set"), fontSize = 11.sp, color = Color.White.copy(alpha = 0.8f))
+                                            }
+
+                                            Spacer(Modifier.width(8.dp))
+
+                                            var showMenu by remember { mutableStateOf(false) }
+
+                                            Button(
+                                                onClick = { showMenu = true },
+                                                shape = RoundedCornerShape(20.dp),
+                                                colors = ButtonDefaults.buttonColors(containerColor = colors.primaryButton, contentColor = colors.primaryText),
+                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                            ) {
+                                                Text("Menu", maxLines = 1, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            }
+
+                                            // Codex prompts: "for when menu is clicked on a campsite for campsite owner, i can't scroll down fix that"
+                                            // "check the stash changes, there was a menu re-work so apply the logic of the change on that"
+                                            // "remove the older menu code"
+                                            if (showMenu) {
+                                                AlertDialog(
+                                                    onDismissRequest = { showMenu = false },
+                                                    title = { Text(preview.getName()) },
+                                                    confirmButton = {
+                                                        TextButton(onClick = { showMenu = false }) {
+                                                            Text("Close")
+                                                        }
+                                                    },
+                                                    text = {
+                                                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                                                            TextButton(onClick = {
+                                                                showMenu = false
+                                                                showEdit = preview
+                                                            }) { Text("Edit") }
+                                                            TextButton(onClick = {
+                                                                showMenu = false
+                                                                showLottery = preview
+                                                            }) { Text("Lottery") }
+                                                            TextButton(onClick = {
+                                                                showMenu = false
+                                                                showAlert = preview
+                                                            }) { Text("Alert") }
+                                                            TextButton(onClick = {
+                                                                showMenu = false
+                                                                showReservations = preview
+                                                            }) { Text("Reservations") }
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
+                FloatingActionButton(
+                    onClick = {
+                        val ownerID = appState.userID
+                        if (ownerID != null && !loadingDefaultRules && newCampsiteRules == null) {
+                            loadingDefaultRules = true
+                            appState.owners.getDefaultCampsiteRules(ownerID)
+                                .addOnCompleteListener { result ->
+                                    loadingDefaultRules = false
+                                    if (appState.userID == ownerID) {
+                                        if (result.isSuccessful) {
+                                            newCampsiteRules = result.result
+                                        } else {
+                                            Toast.makeText(context, "Could not load default rules and policies", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                }
+                        }
+                    },
+                    containerColor = colors.primaryButton,
+                    contentColor = colors.primaryText,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(16.dp)
+                ) { Icon(Icons.Filled.Add, contentDescription = "Add campsite") }
             }
-            FloatingActionButton(
-                onClick = { showAdd = true },
+
+            // Bottom Navigation Bar
+            Row(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(16.dp)
-            ) { Icon(Icons.Filled.Add, contentDescription = "Add campsite") }
-        }
-/**
- * Displays Account details for campsite owner and allows user to log out
- * **/
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color.LightGray)
-                .navigationBarsPadding()
-                .padding(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Button(onClick = { }, modifier = Modifier.weight(1f)) { Text("List", maxLines = 1) }
-            Button(onClick = { showQRCodeDialog = true }, modifier = Modifier.weight(1f)) { Text("QR Code", maxLines = 1) }
-            Button(onClick = { showAccountDialog = true }, modifier = Modifier.weight(1f)) { Text("Account", maxLines = 1) }
-            Button(onClick = { navController.navigate("campsiteChat") }, modifier = Modifier.weight(1f)) { Text("Message Entrants", maxLines = 1) }
+                    .fillMaxWidth()
+                    .background(colors.title.copy(alpha = 0.05f))
+                    .navigationBarsPadding()
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = { showReservationList = true },
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.secondaryButton.copy(alpha = 0.4f), contentColor = colors.title),
+                    modifier = Modifier.weight(1f)
+                ) { Text("List", maxLines = 1, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+
+                Button(
+                    onClick = { showQRCodeDialog = true },
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.secondaryButton.copy(alpha = 0.4f), contentColor = colors.title),
+                    modifier = Modifier.weight(1f)
+                ) { Text("QR Code", maxLines = 1, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+
+                Button(
+                    // Codex prompt: "is it possible to have that version of account back"
+                    onClick = { navController.navigate("campsiteOwnerProfileScreen") },
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.secondaryButton.copy(alpha = 0.4f), contentColor = colors.title),
+                    modifier = Modifier.weight(1f)
+                ) { Text("Account", maxLines = 1, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+
+                Button(
+                    onClick = { navController.navigate("campsiteChat") },
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.secondaryButton.copy(alpha = 0.4f), contentColor = colors.title),
+                    modifier = Modifier.weight(1f)
+                ) { Text("Messages", maxLines = 1, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+            }
         }
     }
 
@@ -315,8 +495,8 @@ fun CampsiteOwnerMainScreen(navController: NavController, appState: AppState) {
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(campsite.name, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                            Text(campsite.location, fontSize = 12.sp, color = Color.DarkGray)
+                                            Text(campsite.getName(), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                            Text(campsite.ownerLocation(), fontSize = 12.sp, color = Color.DarkGray)
                                         }
                                         Button(
                                             onClick = {
@@ -348,7 +528,7 @@ fun CampsiteOwnerMainScreen(navController: NavController, appState: AppState) {
             onDismissRequest = { selectedQRCampsite = null },
             title = {
                 Text(
-                    text = "QR Code: ${campsite.name}",
+                    text = "QR Code: ${campsite.getName()}",
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp
                 )
@@ -362,20 +542,22 @@ fun CampsiteOwnerMainScreen(navController: NavController, appState: AppState) {
                     Spacer(Modifier.height(16.dp))
 
                     QRCodeImage(
-                        data = campsite.name,
+                        data = campsite.campsiteID.ifBlank { campsite.getName() },
                         modifier = Modifier
                             .size(180.dp)
                             .background(Color.White, RoundedCornerShape(8.dp))
                     )
 
                     Spacer(Modifier.height(16.dp))
-                    Text("Location: ${campsite.location}", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text("Location: ${campsite.ownerLocation()}", fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        val matchedCampsite = appState.campsites.campsites.firstOrNull { it.getName() == campsite.name }
+                        val matchedCampsite = appState.campsites.campsites.firstOrNull {
+                            it.campsiteID == campsite.campsiteID
+                        }
                         if (matchedCampsite != null) {
                             appState.viewingCampsiteID = matchedCampsite.campsiteID
                             selectedQRCampsite = null
@@ -398,75 +580,50 @@ fun CampsiteOwnerMainScreen(navController: NavController, appState: AppState) {
         )
     }
 
-    if (showAccountDialog) {
-        AlertDialog(
-            onDismissRequest = { showAccountDialog = false },
-            title = {
-                Text(
-                    text = "Campsite Owner Details",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Name: $ownerName", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Owner ID: ${appState.userID ?: "Unknown"}", fontSize = 13.sp, color = Color.Gray)
-                    Text("Role: Campsite Owner", fontSize = 13.sp, color = Color(0xFF274690), fontWeight = FontWeight.Medium)
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showAccountDialog = false
-                        appState.userID = null
-                        appState.role = null
-                        DeviceIdentity.clearEntrantId(context)
-                        navController.navigate("loginScreen") {
-                            popUpTo(0) { inclusive = true }
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Log Out", color = Color.White)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAccountDialog = false }) {
-                    Text("Close")
-                }
-            }
-        )
-    }
-
-    if (showAdd) {
+    newCampsiteRules?.let { defaultRules ->
         AddEditCampsite(
             title = "Add Campsite",
             initial = null,
-            onDismiss = { showAdd = false },
-            onSave = { newCampsite ->
-                previewCampsites.add(newCampsite)
+            defaultRules = defaultRules,
+            saving = creatingCampsite,
+            onDismiss = { if (!creatingCampsite) newCampsiteRules = null },
+            onSave = save@{ newCampsite ->
+                val ownerID = appState.userID ?: return@save
+                if (creatingCampsite) return@save
+                creatingCampsite = true
                 appState.campsites.generateUniqueCampsiteID { uniqueId ->
-                    val coords = Coordinates(
-                        country = "Canada",
-                        region = "",
-                        city = newCampsite.location,
-                        address = ""
-                    )
+                    val opens = lotteryNow().withNano(0)
+                    val closes = opens.plusDays(7)
+                    // The form's draft has no owner or ID yet, so build the real campsite from it
                     val realCampsite = Campsite(
-                        name = newCampsite.name,
-                        ownerID = appState.userID ?: "unknown_owner",
+                        name = newCampsite.getName(),
+                        ownerID = ownerID,
                         campsiteID = uniqueId,
-                        maxOccupancy = mutableListOf(4),
+                        maxOccupancy = newCampsite.getMaxOccupancy().toMutableList(),
                         price = 50.0f,
                         rating = 5.0f,
-                        coordinates = mutableListOf(coords),
-                        lotteryStartDate = LocalDateTime.now(),
-                        lotteryEndDate = LocalDateTime.now().plusDays(7)
+                        coordinates = newCampsite.getCoordinates().toMutableList(),
+                        detailsImage = newCampsite.getDetailsImage(),
+                        thumbnailImage = newCampsite.getThumbnailImage(),
+                        lotteryStartDate = opens,
+                        lotteryEndDate = closes,
+                        vacationStartTimes = newCampsite.getVacationStartTimes().toMutableList()
                     )
-                    appState.campsites.addCampsite(realCampsite)
+                    realCampsite.setDescription(newCampsite.getDescription())
+                    realCampsite.setTags(newCampsite.getTags())
+                    realCampsite.setRules(newCampsite.getRules())
+                    appState.campsites.addCampsite(realCampsite, saveRulesAsOwnerDefault = true)
+                        .addOnSuccessListener {
+                            if (appState.userID == ownerID) {
+                                previewCampsites.add(realCampsite)
+                                newCampsiteRules = null
+                            }
+                        }
+                        .addOnFailureListener {
+                            Toast.makeText(context, "Could not save campsite", Toast.LENGTH_LONG).show()
+                        }
+                        .addOnCompleteListener { creatingCampsite = false }
                 }
-                showAdd = false
             }
         )
     }
@@ -477,55 +634,325 @@ fun CampsiteOwnerMainScreen(navController: NavController, appState: AppState) {
             initial = current,
             onDismiss = { showEdit = null },
             onSave = { updated ->
-                val i = previewCampsites.indexOfFirst { it === current }
-                if (i >= 0) previewCampsites[i] = updated
+                val coordinates = updated.getMainCoordinates()
+                val newImage = updated.thumbnailPhoto().orEmpty()
+                appState.campsites.updateCampsiteDetails(
+                    current.campsiteID,
+                    updated.getName(),
+                    coordinates?.getCity().orEmpty(),
+                    updated.getDescription(),
+                    updated.getPeakOccupancy(),
+                    coordinates?.getLatitude(),
+                    coordinates?.getLongitude(),
+                    updated.getTags(),
+                    updated.getRules(),
+                    // Only send the stay dates if the owner changed them
+                    updated.getVacationStartTimes().singleOrNull().takeIf {
+                        updated.getVacationStartTimes() != current.getVacationStartTimes()
+                    }
+                ).addOnSuccessListener {
+                    // Keep showing the old photo until the new one is saved
+                    updated.setThumbnailImage(current.getThumbnailImage())
+                    updated.setDetailsImage(current.getDetailsImage())
+                    val index = previewCampsites.indexOfFirst { it.campsiteID == current.campsiteID }
+                    if (index >= 0) previewCampsites[index] = updated
+                    val changedImage = newImage.takeIf { it != current.thumbnailPhoto().orEmpty() }
+                    appState.campsites.updateCampsiteListing(current.campsiteID, updated.getName(), changedImage)
+                        .addOnSuccessListener {
+                            updated.setThumbnailImage(newImage.ifBlank { null })
+                            updated.setDetailsImage(newImage.ifBlank { null })
+                            val index = previewCampsites.indexOfFirst { it.campsiteID == current.campsiteID }
+                            if (index >= 0) previewCampsites[index] = updated
+                        }
+                        .addOnFailureListener {
+                            Toast.makeText(context, "Could not save campsite image", Toast.LENGTH_LONG).show()
+                        }
+                }.addOnFailureListener {
+                    Toast.makeText(context, "Could not save campsite changes", Toast.LENGTH_LONG).show()
+                }
                 showEdit = null
             }
         )
     }
 
+    // US 02.04.08. Prompt: "work on 2.04.08". Offer a site's participation in its
+    // owner's dialog; the coordinator may select offered sites from other owners.
     showLottery?.let { current ->
+        val live = appState.campsites.campsites.firstOrNull { it.campsiteID == current.campsiteID }
+        val groupID = if (live == null) current.sharedLotteryID else live.sharedLotteryID
+        val group = groupID?.let { appState.campsites.sharedLotteries.find(it) }
+        val eligibleSites = appState.campsites.campsites.filter {
+            (it.getOwnerID() == appState.userID || it.allowSharedLottery) && it.sharedLotteryID == null &&
+                !it.isLotteryDrawn() && it.getWaitingList().isEmpty()
+        }
+        val options = (eligibleSites + appState.campsites.campsites.filter {
+            it.campsiteID in group?.campsiteIDs.orEmpty()
+        }).distinctBy { it.campsiteID }
         LotteryDialog(
             campsite = current,
-            onDismiss = { showLottery = null },
-            onSave = { updated ->
-                val i = previewCampsites.indexOfFirst { it === current }
-                if (i >= 0) previewCampsites[i] = updated
-                showLottery = null
+            liveCampsite = live,
+            group = group,
+            groupLoading = groupID != null && group == null,
+            canEditGroup = group == null || group.ownerID == appState.userID,
+            campsiteOptions = options,
+            offered = live?.allowSharedLottery == true,
+            onOffer = { offered ->
+                val ownerID = appState.userID ?: return@LotteryDialog
+                appState.campsites.setSharedLotteryOffer(current.campsiteID, ownerID, offered)
+                    .addOnCompleteListener { result ->
+                        if (!result.isSuccessful || result.result != true)
+                            Toast.makeText(context, "Could not update shared lottery offer", Toast.LENGTH_LONG).show()
+                    }
+            },
+            entrantNames = appState.entrants.entrants.associate { it.getUserID() to it.name.ifBlank { it.username } },
+            saving = savingLottery,
+            onDismiss = { if (!savingLottery) showLottery = null },
+            onSave = save@{ startMillis, endMillis, capacity, selected, winnerCount ->
+                if (savingLottery) return@save
+                val ownerID = appState.userID
+                val start = Instant.ofEpochMilli(startMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+                val end = Instant.ofEpochMilli(endMillis).atZone(ZoneId.systemDefault()).toLocalDate()
+                if (ownerID == null) return@save
+                if (end.isBefore(start) || end.isBefore(lotteryNow().toLocalDate())) {
+                    Toast.makeText(context, "Choose valid lottery dates", Toast.LENGTH_LONG).show()
+                    return@save
+                }
+                savingLottery = true
+                val savedStart = if (startMillis == (live ?: current).getStartDate()?.pickerMillis()) {
+                    live?.getStartDate() ?: Instant.ofEpochMilli(startMillis).atZone(ZoneId.systemDefault()).toLocalDateTime()
+                } else start.atStartOfDay()
+                val savedEnd = if (endMillis == (live ?: current).getEndDate()?.pickerMillis()) {
+                    live?.getEndDate() ?: Instant.ofEpochMilli(endMillis).atZone(ZoneId.systemDefault()).toLocalDateTime()
+                } else end.atTime(23, 59, 59)
+                val saveTask = if (group != null || selected.size > 1) {
+                    appState.campsites.sharedLotteries.save(
+                        groupID, ownerID, selected,
+                        if (group?.opens?.pickerMillis() == startMillis) group.opens else start.atStartOfDay(),
+                        if (group?.closes?.pickerMillis() == endMillis) group.closes else end.atTime(23, 59, 59),
+                        capacity, winnerCount
+                    )
+                } else {
+                    appState.campsites.updateLotteryListing(current.campsiteID, ownerID, savedStart, savedEnd, capacity)
+                }
+                saveTask.addOnCompleteListener { result ->
+                    savingLottery = false
+                    if (result.isSuccessful && result.result == true) {
+                        // The card reads the live campsite, which picks up the new dates and capacity
+                        showLottery = null
+                    } else {
+                        Toast.makeText(context, "Could not save. Check the registration dates, campsite selection, and waitlist size.", Toast.LENGTH_LONG).show()
+                    }
+                }
             }
         )
     }
 
     showAlert?.let { current ->
         NotificationDialog(
-            campsite = current,
-            onDismiss = {showAlert = null},
+            campsite = appState.campsites.campsites.firstOrNull { it.campsiteID == current.campsiteID } ?: current,
+            onDismiss = { showAlert = null },
             ownerName = ownerName,
             appState = appState
         )
     }
+
+    val ownerID = appState.userID
+    if (showReservationList && ownerID != null) {
+        OwnerReservationListDialog(
+            messages = appState.chat.messages,
+            ownerID = ownerID,
+            campsiteNames = previewCampsites.associate { it.campsiteID to it.getName() },
+            entrantNames = appState.entrants.entrants.associate {
+                it.getUserID() to it.name.ifBlank { it.username }
+            },
+            onDismiss = { showReservationList = false }
+        )
+    }
+
+    showReservations?.let { current ->
+        val siteMessages = appState.chat.messages.filter {
+            it.campsiteID == current.campsiteID && it.ownerID == appState.userID
+        }
+        val decisions = ownerReservationDecisions(siteMessages)
+        val entrantsById = appState.entrants.entrants.associateBy { it.getUserID() }
+        val confirmed = decisions.filter { it.type == RESERVATION_CONFIRMED }
+        val declined = decisions.filter { it.type == RESERVATION_DECLINED }
+        AlertDialog(
+            onDismissRequest = { showReservations = null },
+            title = { Text("Reservations: ${current.getName()}", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Booked dates: ${ownerBookedDates(siteMessages).joinToString().ifBlank { "None" }}")
+                    Text("Active reservations", fontWeight = FontWeight.Bold)
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 170.dp)) {
+                        items(confirmed) { decision ->
+                            val entrant = entrantsById[decision.entrantID]
+                            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                Text(entrant?.name?.ifBlank { entrant.username } ?: decision.entrantID)
+                                Text("Location ${decision.locationIndex + 1}: ${decision.stayDates.joinToString()}")
+                                if (decision.rulesAcknowledged) Text("Campsite rules acknowledged")
+                                TextButton(onClick = reject@{
+                                    if (decision.lotteryID.isNotBlank()) {
+                                        val ownerID = appState.userID ?: return@reject
+                                        appState.campsites.sharedLotteries.reject(decision, ownerID)
+                                            .addOnCompleteListener {
+                                                if (!it.isSuccessful || it.result != true) {
+                                                    Toast.makeText(context, "Could not reject reservation", Toast.LENGTH_LONG).show()
+                                                }
+                                            }
+                                        return@reject
+                                    }
+                                    val now = System.currentTimeMillis()
+                                    appState.chat.addMessage(ChatMessage(
+                                        campsiteID = current.campsiteID, campsiteName = current.getName(),
+                                        sender = ownerName, timestamp = Date(now).toString(),
+                                        text = "The owner rejected your reservation for Location ${decision.locationIndex + 1}.",
+                                        fromOwner = true, entrantID = decision.entrantID,
+                                        ownerID = appState.userID.orEmpty(), automated = true,
+                                        type = RESERVATION_DECLINED, locationIndex = decision.locationIndex, sentAt = now
+                                    ))
+                                    entrantsById[decision.entrantID]?.let { entrant ->
+                                        val hasOtherConfirmed = ownerReservationDecisions(
+                                            appState.chat.conversation(current.campsiteID, decision.entrantID) +
+                                                appState.chat.messages.filter {
+                                                    it.campsiteID == current.campsiteID && it.entrantID == decision.entrantID
+                                                }
+                                        ).any { it.type == RESERVATION_CONFIRMED && it.locationIndex != decision.locationIndex }
+                                        if (!hasOtherConfirmed) appState.entrants.removeEntrantCampsite(
+                                            entrant, RESERVED_CAMPSITES, current.campsiteID
+                                        )
+                                    }
+                                }) { Text("Reject reservation") }
+                            }
+                        }
+                    }
+                    Text("Cancelled reservations", fontWeight = FontWeight.Bold)
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 120.dp)) {
+                        items(declined) { decision ->
+                            Text("${entrantsById[decision.entrantID]?.name ?: decision.entrantID} · Location ${decision.locationIndex + 1}")
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showReservations = null }) { Text("Close") } }
+        )
+    }
 }
 
+/** Codex prompt: "so for campsite owner, when list is clicked, I want there to be options for past reservations and active reservations" */
+@RequiresApi(Build.VERSION_CODES.O)
+@Composable
+private fun OwnerReservationListDialog(
+    messages: List<ChatMessage>,
+    ownerID: String,
+    campsiteNames: Map<String, String>,
+    entrantNames: Map<String, String>,
+    onDismiss: () -> Unit,
+) {
+    var past by rememberSaveable { mutableStateOf(false) }
+    val reservations = ownerReservationList(messages, ownerID, LocalDate.now(), past)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Reservations") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = !past,
+                    onClick = { past = false },
+                    label = { Text("Active reservations") }
+                )
+                FilterChip(
+                    selected = past,
+                    onClick = { past = true },
+                    label = { Text("Past reservations") }
+                )
+                if (reservations.isEmpty()) {
+                    Text(if (past) "No past reservations" else "No active reservations")
+                } else {
+                    key(past) {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(reservations) { reservation ->
+                                Column {
+                                    Text(
+                                        campsiteNames[reservation.campsiteID]
+                                            ?: reservation.campsiteName.ifBlank { "Campsite unavailable" },
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(entrantNames[reservation.entrantID]?.ifBlank { null } ?: reservation.entrantID)
+                                    Text("Location ${reservation.locationIndex + 1}")
+                                    Text(reservation.reservationDates().distinct().sorted().joinToString()
+                                        .ifBlank { "Booked stay dates unavailable" })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+
+/** Popup form for campsite owners to add or edit campsite details.
+ *  Captures name, location, description and amenities, maximum occupancy, map coordinates,
+ *  optional image URL, tags, booking dates, registration dates, and rules and policies.
+ *
+ *  A new listing starts with the owner's [defaultRules] and requires nonblank rules.
+ *  An existing listing starts with its own published rules. Closing the rules editor
+ *  keeps the draft in this form. Saving the campsite publishes the nonblank lines.
+ *
+ *  Codex prompt: "for campsite being added in campsite owner let there be an option at the
+ *  bottom that requires to be filled and it be about rules and policies, can be exited but its
+ *  automatically saved, and then if there is content inside let there be an edit option,
+ *  when campsite is made, for that certain owner let there rules and policies be the default
+ *  for a new campsite that can be edited"
+ *
+ *  Prompt: "US 02.01.02 As a campsite owner, I want to provide campsite details including
+ *  name, location, description (amenities), maximum occupancy, map location, optional image, and tags."
+ *  Implemented with Android Studio AI Agent.
+ *
+ * Dialog for creating a campsite or editing its owner-provided details.
+ * Supports US 02.01.01 (register a campsite) and US 02.01.02–02.01.03 (provide and update
+ * its name, location, amenities, occupancy, map coordinates, optional image, tags, and rules).
+ */
 @Composable
 fun AddEditCampsite(
     title: String,
-    initial: PreviewCampsite?,
+    initial: Campsite?,
     onDismiss: () -> Unit,
-    onSave: (PreviewCampsite) -> Unit,
+    defaultRules: List<String> = emptyList(),
+    saving: Boolean = false,
+    onSave: (Campsite) -> Unit,
 ) {
-    var name by remember { mutableStateOf(initial?.name ?: "") }
-    var location by remember { mutableStateOf(initial?.location ?: "") }
-    var startMillis by remember { mutableStateOf(initial?.startMillis) }
-    var endMillis by remember { mutableStateOf(initial?.endMillis) }
-    var startMillisRegis by remember { mutableStateOf(initial?.startMillisRegis) }
-    var endMillisRegis by remember { mutableStateOf(initial?.endMillisRegis) }
+    val initialCoordinates = initial?.getMainCoordinates()
+    // The form edits one stay-date range (the date picker can't show several)
+    val initialStay = initial?.getVacationStartTimes()?.singleOrNull()
+    var name by remember { mutableStateOf(initial?.getName() ?: "") }
+    var location by remember { mutableStateOf(initialCoordinates?.getCity() ?: "") }
+    var stayStartMillis by remember { mutableStateOf(initialStay?.first?.pickerMillis()) }
+    var stayEndMillis by remember { mutableStateOf(initialStay?.second?.pickerMillis()) }
+    var campsiteImage by remember { mutableStateOf(initial.thumbnailPhoto().orEmpty()) }
+    var description by remember { mutableStateOf(initial?.getDescription() ?: "") }
+    var occupancy by remember { mutableStateOf(initial?.getPeakOccupancy()?.toString() ?: "4") }
+    var tagsText by remember { mutableStateOf(initial?.getTags()?.joinToString(", ") ?: "") }
+    var latitude by remember { mutableStateOf(initialCoordinates?.getLatitude()?.toString() ?: "") }
+    var longitude by remember { mutableStateOf(initialCoordinates?.getLongitude()?.toString() ?: "") }
+    var rulesText by rememberSaveable(initial?.campsiteID) {
+        mutableStateOf((initial?.getRules() ?: defaultRules).joinToString("\n"))
+    }
+    var showRulesEditor by rememberSaveable { mutableStateOf(false) }
+
     val context = LocalContext.current
     val format = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
 
-    val startText = startMillis?.let { format.format(Date(it)) } ?: "Not set"
-    val endText = endMillis?.let { format.format(Date(it)) } ?: "Not set"
-    val startTextRegis = startMillisRegis?.let { format.format(Date(it)) } ?: "Not set"
-    val endTextRegis = endMillisRegis?.let { format.format(Date(it)) } ?: "Not set"
+    val (processingPhoto, takePhoto, openPhotoPicker) = rememberPhotoPicker { campsiteImage = it }
+
+    val startText = stayStartMillis?.let { format.format(Date(it)) } ?: "Not set"
+    val endText = stayEndMillis?.let { format.format(Date(it)) } ?: "Not set"
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -549,26 +976,65 @@ fun AddEditCampsite(
                     )
                     TextButton(
                         onClick = {
-                            onSave(
-                                PreviewCampsite(
-                                    name = name,
-                                    location = location,
-                                    startMillis = startMillis,
-                                    endMillis = endMillis,
-                                    startMillisRegis = startMillisRegis,
-                                    endMillisRegis = endMillisRegis,
-                                    waitingList = initial?.waitingList ?: emptyList()
-                                )
-                            )
+                            // Untouched stay dates keep the campsite's own ranges; picked ones become one range
+                            val stays = if (stayStartMillis == initialStay?.first?.pickerMillis() &&
+                                stayEndMillis == initialStay?.second?.pickerMillis()
+                            ) initial?.getVacationStartTimes().orEmpty()
+                            else listOfNotNull(stayRange(stayStartMillis, stayEndMillis))
+                            // A draft: a new campsite gets its owner, ID and lottery dates when it's saved
+                            val draft = Campsite(
+                                name = name,
+                                ownerID = initial?.getOwnerID().orEmpty(),
+                                campsiteID = initial?.campsiteID.orEmpty(),
+                                maxOccupancy = mutableListOf(occupancy.toIntOrNull() ?: 4),
+                                price = initial?.getPrice() ?: 50.0f,
+                                rating = initial?.getRating(),
+                                coordinates = mutableListOf(Coordinates(
+                                    country = "Canada",
+                                    region = "",
+                                    city = location,
+                                    address = location,
+                                    latitude = latitude.toDoubleOrNull(),
+                                    longitude = longitude.toDoubleOrNull()
+                                )),
+                                detailsImage = campsiteImage.ifBlank { null },
+                                thumbnailImage = campsiteImage.ifBlank { null },
+                                lotteryStartDate = initial?.getStartDate(),
+                                lotteryEndDate = initial?.getEndDate(),
+                                vacationStartTimes = stays.toMutableList()
+                            ).apply {
+                                setDescription(description.trim())
+                                setTags(tagsText.split(",").map(String::trim).filter(String::isNotEmpty))
+                                setRules(rulesText.lineSequence().map(String::trim).filter(String::isNotEmpty).toList())
+                                // Keep the lottery details the rest of the owner screen reads
+                                waitlistCapacity = initial?.waitlistCapacity
+                                sharedLotteryID = initial?.sharedLotteryID
+                                allowSharedLottery = initial?.allowSharedLottery == true
+                                initial?.let { setWaitingList(it.getWaitingList()) }
+                            }
+                            onSave(draft)
                         },
-                        enabled = name.isNotBlank()
+                        enabled = !saving && name.isNotBlank() &&
+                            ((stayStartMillis == null && stayEndMillis == null) ||
+                                (stayStartMillis != null && stayEndMillis != null &&
+                                    !stayEndMillis!!.pickerDate().isBefore(stayStartMillis!!.pickerDate()))) &&
+                            (initial != null || rulesText.isNotBlank()) &&
+                            occupancy.toIntOrNull()?.let { it > 0 } == true &&
+                            ((latitude.isBlank() && longitude.isBlank()) ||
+                                (latitude.toDoubleOrNull()?.let { lat ->
+                                    longitude.toDoubleOrNull()?.let { lon -> lat in -90.0..90.0 && lon in -180.0..180.0 }
+                                } == true)) &&
+                            !processingPhoto
                     ) {
                         Text("Save")
                     }
                 }
 
                 Column(
-                    modifier = Modifier.padding(horizontal = 20.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     OutlinedTextField(
@@ -588,483 +1054,359 @@ fun AddEditCampsite(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Text("Booking dates")
+                    OutlinedTextField(
+                        value = description,
+                        onValueChange = { description = it },
+                        label = { Text("Description and amenities") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 3,
+                        maxLines = 6
+                    )
+                    OutlinedTextField(
+                        value = occupancy,
+                        onValueChange = { occupancy = it.filter(Char::isDigit) },
+                        label = { Text("Maximum occupancy") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = latitude,
+                        onValueChange = { latitude = it },
+                        label = { Text("Map latitude (optional)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = longitude,
+                        onValueChange = { longitude = it },
+                        label = { Text("Map longitude (optional)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = tagsText,
+                        onValueChange = { tagsText = it },
+                        label = { Text("Tags (comma separated)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text("Campsite Picture", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ProfilePicture(
+                            profileImage = campsiteImage,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                        )
+
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = takePhoto,
+                                enabled = !processingPhoto,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text("Take a Picture", fontSize = 11.sp, maxLines = 1)
+                            }
+
+                            Button(
+                                onClick = openPhotoPicker,
+                                enabled = !processingPhoto,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text("Choose from Gallery", fontSize = 11.sp, maxLines = 1)
+                            }
+
+                            if (campsiteImage.isNotBlank()) {
+                                OutlinedButton(
+                                    onClick = { campsiteImage = "" },
+                                    enabled = !processingPhoto,
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text("Remove", fontSize = 11.sp, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+
+                    Text("Available stay dates")
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         OutlinedButton(
-                            onClick = { pickDate(context, null) { startMillis = it } },
+                            onClick = { pickDate(context, null) { stayStartMillis = it } },
                             modifier = Modifier.weight(1f)
                         ) { Text("Entry: $startText", maxLines = 1) }
 
                         OutlinedButton(
-                            onClick = { pickDate(context, startMillis) { endMillis = it } },
+                            onClick = { pickDate(context, stayStartMillis) { stayEndMillis = it } },
                             modifier = Modifier.weight(1f)
                         ) { Text("End: $endText", maxLines = 1) }
                     }
 
-                    Text("Registration period")
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    Text(
+                        if (initial == null) "Rules and policies (required)" else "Rules and policies",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    OutlinedButton(
+                        enabled = !saving,
+                        onClick = { showRulesEditor = true }
                     ) {
-                        OutlinedButton(
-                            onClick = { pickDate(context, null) { startMillisRegis = it } },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Entry: $startTextRegis", maxLines = 1) }
-
-                        OutlinedButton(
-                            onClick = { pickDate(context, startMillisRegis) { endMillisRegis = it } },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("End: $endTextRegis", maxLines = 1) }
+                        Text(if (rulesText.isBlank()) "Add rules and policies" else "Edit rules and policies")
                     }
                 }
             }
         }
     }
+
+    if (showRulesEditor) {
+        AlertDialog(
+            onDismissRequest = { showRulesEditor = false },
+            title = { Text("Rules and policies") },
+            text = {
+                OutlinedTextField(
+                    value = rulesText,
+                    onValueChange = { rulesText = it },
+                    label = { Text("Campsite rules and policies") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 4,
+                    maxLines = 8
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showRulesEditor = false }) { Text("Done") }
+            }
+        )
+    }
 }
 
-/*
-Implementation of owner screen as outlined in the figma. Search screen was used as reference.
-AddCampsite, pickdate, and parts of campsiteOwnerMainScreen UI were developed using claude 3.5 in
-this chat: https://claude.ai/share/140477f9-42aa-4b16-8189-dad57b7d8afb
-Prompt: "How do I change this so that the delete and edit buttons are on top of each other at the end of each card"
+/**
+ * US 02.04.06 and 02.04.07. Save dates and an optional waitlist cap from one editor.
+ * Codex prompts: "work on user stories 2.04.07, 2.04.06, 2.05.01, how would the idea be implemented first"
+ * and "work on it then, and make the test cases, and then document the code with the necessary prompts"
  */
+@RequiresApi(Build.VERSION_CODES.O)
 @Composable
-fun LotteryDialog(
-    campsite: PreviewCampsite,
+private fun LotteryDialog(
+    campsite: Campsite,
+    liveCampsite: Campsite?,
+    group: SharedLottery?,
+    groupLoading: Boolean,
+    canEditGroup: Boolean,
+    campsiteOptions: List<Campsite>,
+    offered: Boolean,
+    onOffer: (Boolean) -> Unit,
+    entrantNames: Map<String, String>,
+    saving: Boolean,
     onDismiss: () -> Unit,
-    onSave: (PreviewCampsite) -> Unit,
+    onSave: (Long, Long, Int?, List<String>, Int) -> Unit,
 ) {
     val context = LocalContext.current
     val format = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
-
-    var startMillis by remember { mutableStateOf(campsite.startMillis) }
-    var endMillis by remember { mutableStateOf(campsite.endMillis) }
-    var waitingList by remember { mutableStateOf(campsite.waitingList) }
-
-    var newEntrantName by remember { mutableStateOf("") }
-    var newEntrantEmail by remember { mutableStateOf("") }
-
-    val now = System.currentTimeMillis()
-    val isLotteryConfigured = (startMillis != null) && (endMillis != null)
-    val endMillisVal = endMillis ?: now
-    val isLotteryActive = isLotteryConfigured && now <= endMillisVal
-    val isExpired = isLotteryConfigured && now > endMillisVal
-    var numLotteryWinners by remember { mutableStateOf(5) }
-    var showSetWinnersDialog by remember { mutableStateOf(false) }
-    var inputWinnersText by remember { mutableStateOf(numLotteryWinners.toString()) }
-
-    fun startLottery() {
-        val calendar = Calendar.getInstance().apply {
-            timeInMillis = now
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        val sMillis = calendar.timeInMillis
-        calendar.add(Calendar.DAY_OF_YEAR, 7)
-        val eMillis = calendar.timeInMillis
-
-        startMillis = sMillis
-        endMillis = eMillis
+    var start by remember(campsite.campsiteID, group?.id) {
+        mutableStateOf((group?.opens ?: (liveCampsite ?: campsite).getStartDate())?.pickerMillis())
     }
+    var end by remember(campsite.campsiteID, group?.id) {
+        mutableStateOf((group?.closes ?: (liveCampsite ?: campsite).getEndDate())?.pickerMillis())
+    }
+    val drawn = group?.drawn ?: (liveCampsite?.isLotteryDrawn() == true)
+    val entrants = group?.entrants ?: liveCampsite?.getWaitingList().orEmpty()
+    val currentCapacity = when {
+        group != null -> group.capacity
+        liveCampsite != null -> liveCampsite.waitlistCapacity
+        else -> campsite.waitlistCapacity
+    }
+    var capacityText by rememberSaveable(campsite.campsiteID, group?.id) { mutableStateOf(currentCapacity?.toString().orEmpty()) }
+    val anchorID = group?.anchorID ?: campsite.campsiteID
+    var selected by remember(campsite.campsiteID, group?.id) {
+        mutableStateOf(group?.campsiteIDs ?: listOf(anchorID))
+    }
+    val shared = group != null || selected.size > 1
+    var winnersText by rememberSaveable(campsite.campsiteID, group?.id) { mutableStateOf((group?.winnerCount ?: 5).toString()) }
+    val winners = winnersText.trim().toIntOrNull()
+    val capacity = capacityText.trim().toIntOrNull()
+    val capacityValid = capacityText.isBlank() || capacity != null && capacity > 0 && capacity >= entrants.size
+    val now by registrationClock()
+    val openingLocked = if (group != null) !now.isBefore(group.opens) else entrants.isNotEmpty()
+    val editable = canEditGroup && !groupLoading && !drawn &&
+        (group?.closes ?: liveCampsite?.getEndDate())?.let { now.isBefore(it) } != false
+    val memberSelectionEnabled = editable && !openingLocked && !saving &&
+        (group != null || campsiteOptions.any { it.campsiteID == anchorID })
+    val selectionChanged = selected.toSet() != group?.campsiteIDs?.toSet()
+    val membershipValid = !shared || selected.size >= 2 &&
+        (!selectionChanged || start?.pickerDate()?.atStartOfDay()?.let { now.isBefore(it) } == true)
 
-    Dialog(
+    AlertDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Surface(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp)
+        title = { Text("Lottery: ${campsite.getName()}") },
+        text = {
+            LazyColumn(
+                modifier = Modifier.heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, contentDescription = "Close")
-                    }
-                    Text(
-                        text = "Lottery: ${campsite.name}",
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(
-                        onClick = {
-                            onSave(
-                                PreviewCampsite(
-                                    name = campsite.name,
-                                    location = campsite.location,
-                                    startMillis = startMillis,
-                                    endMillis = endMillis,
-                                    startMillisRegis = startMillis,
-                                    endMillisRegis = endMillis,
-                                    waitingList = waitingList
-                                )
+                item {
+                    if (group == null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = offered,
+                                enabled = !saving,
+                                onCheckedChange = onOffer,
+                                modifier = Modifier.testTag("offerSharedLottery")
                             )
+                            Text("Allow another owner to include this campsite in a shared lottery")
                         }
-                    ) {
-                        Text("Save")
+                    } else if (!canEditGroup) {
+                        Text("Managed by the owner who created this shared lottery")
                     }
-                }
-
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "Information for this lottery",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                    Text("Registration opens: " + (start?.let { format.format(Date(it)) } ?: "Not set"))
+                    Text("Registration closes: " + (end?.let { format.format(Date(it)) } ?: "Not set"))
+                    if (groupLoading) Text("Loading shared lottery…")
+                    if (editable) {
                         Spacer(modifier = Modifier.height(8.dp))
-
-                        val startText = startMillis?.let { format.format(Date(it)) } ?: "Not set"
-                        val endText = endMillis?.let { format.format(Date(it)) } ?: "Not set"
-
-                        Text("Lottery started on: $startText", fontSize = 14.sp)
-                        Text("Lottery will expire on: $endText", fontSize = 14.sp)
-                        Text("Lottery will have $numLotteryWinners winners", fontSize = 14.sp)
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        val statusText = when {
-                            !isLotteryConfigured -> "Status: Lottery not placed yet"
-                            isLotteryActive -> {
-                                val daysLeft = endMillis?.let { ((it - now) / (1000 * 60 * 60 * 24)).coerceAtLeast(0) } ?: 0
-                                "Status: Lottery in progress ($daysLeft days until draw)"
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(enabled = !openingLocked && !saving, onClick = { pickDate(context, null) { start = it } }) {
+                                Text("Set opening", fontSize = 12.sp)
                             }
-                            else -> "Status: Lottery has expired"
-                        }
-
-                        Text(
-                            text = statusText,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (isLotteryActive) Color(0xFF2E7D32) else if (isExpired) Color.Red else Color.Unspecified
-                        )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = { pickDate(context, null) { s ->
-                                    startMillis = s
-                                    val cal = Calendar.getInstance().apply {
-                                        timeInMillis = s
-                                        add(Calendar.DAY_OF_YEAR, 7)
-                                    }
-
-                                } },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Start date", maxLines = 1, fontSize = 12.sp)
-                            }
-
-                            Button(
-                                onClick = {
-                                    pickDate(context, null) { s ->
-                                        endMillis = s
-                                        val cal = Calendar.getInstance().apply {
-                                            timeInMillis = s
-                                            add(Calendar.DAY_OF_YEAR, 7)
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("End date", maxLines = 1, fontSize = 12.sp)
-                            }
-
-                            Button(
-                                onClick = {
-                                    inputWinnersText = numLotteryWinners.toString()
-                                    showSetWinnersDialog = true
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Set # of selected", maxLines = 1, fontSize = 12.sp)
+                            OutlinedButton(enabled = !saving, onClick = { pickDate(context, start) { end = it } }) {
+                                Text("Set closing", fontSize = 12.sp)
                             }
                         }
-                    }
-                }
-
-                if (showSetWinnersDialog) {
-                    AlertDialog(
-                        onDismissRequest = { showSetWinnersDialog = false },
-                        title = { Text("Set number of lottery winners") },
-                        text = {
-                            Column {
-                                Text("Enter number of entrants to be drawn for this lottery:")
-                                Spacer(modifier = Modifier.height(8.dp))
-                                OutlinedTextField(
-                                    value = inputWinnersText,
-                                    onValueChange = { inputWinnersText = it },
-                                    label = { Text("Number of winners") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        },
-                        confirmButton = {
-                            Button(
-                                onClick = {
-                                    val parsed = inputWinnersText.toIntOrNull()
-                                    if (parsed != null && parsed >= 0) {
-                                        numLotteryWinners = parsed
-                                    }
-                                    showSetWinnersDialog = false
-                                }
-                            ) {
-                                Text("Confirm")
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { showSetWinnersDialog = false }) {
-                                Text("Cancel")
-                            }
-                        }
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Waiting list (${waitingList.size} entrants)",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Text(
-                    text = if (isExpired) "Lottery expired, viewing final waiting list"
-                           else "Waiting list currently in progress",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.Gray
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                if (waitingList.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .background(Color.LightGray.copy(alpha = 0.2f), RoundedCornerShape(12.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "No entrants yet",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.Gray
+                        OutlinedTextField(
+                            value = capacityText,
+                            onValueChange = { capacityText = it },
+                            label = { Text("Waitlist capacity") },
+                            supportingText = {
+                                Text(if (capacityValid) "Leave blank for unlimited" else "Enter a positive limit of at least ${entrants.size}")
+                            },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            enabled = !saving
                         )
                     }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(waitingList) { entrant ->
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(text = entrant.name, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                        Text(text = entrant.email, style = MaterialTheme.typography.bodySmall, color = Color.DarkGray)
-                                        Text(
-                                            text = "Joined: ${format.format(Date(entrant.joinedMillis))}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = Color.Gray
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            waitingList = waitingList.filter { it.id != entrant.id }
-                                        }
-                                    ) {
-                                        Icon(Icons.Filled.Close, contentDescription = "Remove entrant", modifier = Modifier.size(18.dp))
-                                    }
+                }
+                if (shared || memberSelectionEnabled && campsiteOptions.size > 1) {
+                    item { Text("Campsites in this lottery", fontWeight = FontWeight.Bold) }
+                    items(campsiteOptions.filter { memberSelectionEnabled || it.campsiteID in selected }, key = { "site-${it.campsiteID}" }) { option ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = option.campsiteID in selected,
+                                modifier = Modifier.testTag("lotterySite_${option.campsiteID}"),
+                                enabled = memberSelectionEnabled && option.campsiteID != anchorID,
+                                onCheckedChange = { checked ->
+                                    selected = if (checked) selected + option.campsiteID else selected - option.campsiteID
                                 }
-                            }
+                            )
+                            Text(option.getName() + if (option.getOwnerID() != campsite.getOwnerID()) " (another owner)" else "")
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text("Add entrant to waiting list (TESTING PURPOSES ONLY)", style = MaterialTheme.typography.labelLarge)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedTextField(
-                                value = newEntrantName,
-                                onValueChange = { newEntrantName = it },
-                                label = { Text("Name", fontSize = 11.sp) },
-                                modifier = Modifier.weight(1f),
-                                singleLine = true
+                if (shared && editable) {
+                    item {
+                        if (!membershipValid) Text("Select at least two campsites and an opening date in the future to change the campsite selection.")
+                        OutlinedTextField(
+                            value = winnersText,
+                            onValueChange = { winnersText = it },
+                            label = { Text("Number of winners") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            enabled = !saving,
+                            singleLine = true
+                        )
+                    }
+                }
+                item {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val count = currentCapacity?.let { "${entrants.size}/$it" } ?: "${entrants.size}"
+                    Text("Waiting list ($count entrants)", fontWeight = FontWeight.Bold)
+                }
+                items(entrants, key = { it }) { entrantID ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(entrantNames[entrantID]?.ifBlank { null } ?: entrantID, fontSize = 14.sp)
+                        if (drawn) {
+                            val locations = liveCampsite?.getLocationsWon(entrantID).orEmpty()
+                            Text(
+                                if (group != null) {
+                                    if (entrantID in group.winners) "Selected" else "Not selected"
+                                } else if (locations.isEmpty()) "Not selected"
+                                else locations.joinToString { "Location ${it + 1}" },
+                                fontSize = 13.sp,
+                                color = if (locations.isNotEmpty()) Color(0xFF2E7D32) else Color.Gray
                             )
-                            OutlinedTextField(
-                                value = newEntrantEmail,
-                                onValueChange = { newEntrantEmail = it },
-                                label = { Text("Email", fontSize = 11.sp) },
-                                modifier = Modifier.weight(1f),
-                                singleLine = true
-                            )
-                            Button(
-                                onClick = {
-                                    if (newEntrantName.isNotBlank()) {
-                                        val newEntrant = WaitlistEntrant(
-                                            id = java.util.UUID.randomUUID().toString(),
-                                            name = newEntrantName,
-                                            email = newEntrantEmail.ifBlank { "entrant@example.com" },
-                                            joinedMillis = System.currentTimeMillis()
-                                        )
-                                        waitingList = waitingList + newEntrant
-                                        newEntrantName = ""
-                                        newEntrantEmail = ""
-                                    }
-                                }
-                            ) {
-                                Text("Add", fontSize = 12.sp)
-                            }
                         }
                     }
                 }
             }
-        }
-    }
+        },
+        confirmButton = {
+            if (editable) {
+                val selectedStart = start
+                val selectedEnd = end
+                TextButton(
+                    enabled = !saving && capacityValid && membershipValid &&
+                        (!shared || (winners ?: 0) > 0) && selectedStart != null && selectedEnd != null,
+                    onClick = {
+                        if (selectedStart != null && selectedEnd != null) {
+                            onSave(selectedStart, selectedEnd, capacity, selected, winners ?: 5)
+                        }
+                    }
+                ) { Text(if (saving) "Saving…" else "Save lottery") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
 }
+
+private fun LocalDateTime.pickerMillis() = atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+private fun Long.pickerDate() = Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault()).toLocalDate()
+
+/** The picked stay dates as one range covering both whole days (null until both are picked) */
+private fun stayRange(startMillis: Long?, endMillis: Long?): Pair<LocalDateTime, LocalDateTime>? {
+    val start = startMillis?.pickerDate() ?: return null
+    val end = endMillis?.pickerDate() ?: return null
+    return start.atStartOfDay() to end.atTime(23, 59, 59)
+}
+
+/** The location line on the owner's cards: the main location's city */
+private fun Campsite.ownerLocation(): String =
+    getMainCoordinates()?.getCity()?.ifBlank { null } ?: "Location"
+
 /**
- * Prompts :
- * 1. so when Qr code in campsiteOwners is clicked, I want it to display the campsites the campsite owner has with
- * a small button beside each of them with the word generate qr code
- * 2. make a random qr code appear that will appear when generate qr code is clicked,
- * and will link the campsite details to the entrant when scanned**/
-@Composable
-fun QRCodeImage(
-    data: String,
-    modifier: Modifier = Modifier
-) {
-    androidx.compose.foundation.Canvas(modifier = modifier) {
-        val sizeInPx = size.minDimension
-        val gridCount = 21
-        val cellSize = sizeInPx / gridCount
-
-        drawRect(Color.White)
-
-        val hash = data.hashCode()
-        val random = java.util.Random(hash.toLong())
-
-        val grid = Array(gridCount) { BooleanArray(gridCount) }
-
-        fun drawFinderPattern(row: Int, col: Int) {
-            for (r in 0..6) {
-                for (c in 0..6) {
-                    if (row + r < gridCount && col + c < gridCount) {
-                        grid[row + r][col + c] = (r == 0 || r == 6 || c == 0 || c == 6 || (r in 2..4 && c in 2..4))
-                    }
-                }
-            }
-        }
-
-        drawFinderPattern(0, 0)
-        drawFinderPattern(0, gridCount - 7)
-        drawFinderPattern(gridCount - 7, 0)
-
-        for (r in 0 until gridCount) {
-            for (c in 0 until gridCount) {
-                if ((r < 7 && c < 7) || (r < 7 && c >= gridCount - 7) || (r >= gridCount - 7 && c < 7)) continue
-                grid[r][c] = random.nextBoolean()
-            }
-        }
-
-        for (r in 0 until gridCount) {
-            for (c in 0 until gridCount) {
-                if (grid[r][c]) {
-                    drawRect(
-                        color = Color.Black,
-                        topLeft = androidx.compose.ui.geometry.Offset(c * cellSize, r * cellSize),
-                        size = androidx.compose.ui.geometry.Size(cellSize, cellSize)
-                    )
-                }
-            }
-        }
+ * Codex prompt: "just have one version of the UI, the one that has sign up and login and each
+ * of entrant, owner and admin, and include the QR bitmap helper again"
+ */
+internal fun createCampsiteQrBitmap(campsiteID: String): Bitmap {
+    val matrix = QRCodeWriter().encode(campsiteID, BarcodeFormat.QR_CODE, 384, 384)
+    val pixels = IntArray(matrix.width * matrix.height) { index ->
+        if (matrix[index % matrix.width, index / matrix.width]) android.graphics.Color.BLACK
+        else android.graphics.Color.WHITE
     }
+    return Bitmap.createBitmap(pixels, matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
 }
-/*
-WAITLIST implemented in order to facilitate the lottery function.
-Users/entrants will be allowed to join this waitlist for a period of
-one week until it expires (IMPLEMENTED), at which point 5 (or less,
-depending on waitlist size) random users on the list will be selected,
-on a first-come first-serve basis, to reserve their spots.
 
-They will be notified by the system and are free to turn down these
-requests at will.
+@Composable
+fun QRCodeImage(data: String, modifier: Modifier = Modifier) {
+    val image = remember(data) { createCampsiteQrBitmap(data).asImageBitmap() }
+    Image(bitmap = image, contentDescription = "Campsite QR code", modifier = modifier)
+}
 
-The owner can spectate the waiting list as it fills up (or not), right
-until the deadline for waiting list closure. (IMPLEMENTED) Optionally
-they may also be able to see the status of each selected member of the
-waiting list - whether they have signed on or not.
-
-THIS CODE WAS IMPLEMENTED BY GOOGLE GEMINI 11-06-2026, WITH THE PROMPT
-"This button allows a campsite owner to place their campsite into a
-lottery system for a certain period of time. Such a lottery will allow
-for customers/entrants to join a "waiting list" for one week. The owner
-can spectate this waiting list until its expiry."
-
-The following code has been commented and slightly altered from the
-version it provided for the sake of bringing it into line stylistically
-with the rest of our code, and removing any extraneous/redundant features
-it added.
- */
-/*
-                AGENT USED: GEMINI
-                DATE OF PROMPT: 11-06-2026
-                PROMPT USED:
-                "Upon click, basic pop-up window with "ok" button
-                where the owner can reset the value of numLotteryWinners"
-
-                Some modifications have been performed to the original LLM output.
-                 */
-
-/*
-This function was also implemented using the above prompt. It is useful
-for picking a date, as with the "custom" lottery date feature.
- */
 private fun pickDate(context: Context, minDateMillis: Long?, onSelected: (Long) -> Unit) {
     val cal = Calendar.getInstance()
     val dialog = DatePickerDialog(
@@ -1083,81 +1425,180 @@ private fun pickDate(context: Context, minDateMillis: Long?, onSelected: (Long) 
     dialog.show()
 }
 
+
+// Following function implemented using claude
+// link: https://claude.ai/share/d8be7657-48d6-449a-b318-31bc2c5f345d
+/* Prompt:
+The notification dialog in campsite owner main screen doesnt work as intended, its supposed to make a new chat message object to every entrant in the waitlist, like whats done in entrant messages screen
+how do i fix this
+* */
+/**
+ * Dialog for composing and sending a message to entrants on a campsite waitlist.
+ * Supports US 02.10.01 (send notifications to waitlist entrants).
+ */
 @Composable
 fun NotificationDialog(
-    campsite: PreviewCampsite,
+    campsite: Campsite,
     onDismiss: () -> Unit,
     ownerName: String,
     appState: AppState
-){
+) {
+    val context = LocalContext.current
     var alertTitle by remember { mutableStateOf("") }
     var alertBody by remember { mutableStateOf("") }
+    var showSentAlerts by remember { mutableStateOf(false) }
+    val format = remember { SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()) }
 
-    fun CreateAlert(campsite: PreviewCampsite, owner: String, title: String, body: String){
-        for(entrant in campsite.waitingList){
-            val alertID = java.util.UUID.randomUUID()
-            val newAlert = Alert(alertID.toString(), title, body, entrant.id, owner )
-            appState.alerts.addAlert(newAlert)
-        }
-
+    // Everyone on this campsite's waitlist. Read the live Campsite (and its shared lottery,
+    // if it belongs to one), so people who joined after the owner screen loaded are included.
+    fun waitlistEntrantIDs(): List<String> {
+        val live = appState.campsites.campsites.firstOrNull { it.campsiteID == campsite.campsiteID } ?: campsite
+        val own = live.getWaitingList()
+        val shared = live.sharedLotteryID?.let { appState.campsites.sharedLotteries.find(it) }?.entrants.orEmpty()
+        return (own + shared).distinct()
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ){
-        Surface(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(15.dp)
-            ) {
-                Spacer(Modifier.height(48.dp))
-                Row(){
-                    Text(
-                        text = "Send alert to entrants of ${campsite.name}",
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = "✕",
-                        fontSize = 24.sp,
-                        modifier = Modifier.clickable { onDismiss() }
-                    )
-                }
+    // Records one Alert per entrant. The admin's notification log (AdminMainSearchScreen)
+    // reads these, so every alert an owner sends shows up there.
+    fun CreateAlert(entrantIDs: List<String>, owner: String, title: String, body: String) {
+        for (entrantID in entrantIDs) {
+            val alertID = UUID.randomUUID()
+            val newAlert = Alert(alertID.toString(), title, body, entrantID, owner)
+            appState.alerts.addAlert(newAlert)
+        }
+    }
 
+    // One ChatMessage per entrant, same as the entrant Messages screen expects
+    // (that's what entrants see, and what "View sent notifications" lists), plus an Alert for the admin log
+    // made by Gabe & Opus 5.5, Nov 28, 2026; Prompt: "Can you fix this merge conflict?
+    // conversation: https://claude.ai/share/e5566799-ec14-41ff-8dea-3ac3b47d85b1
+    fun sendToWaitlist(title: String, body: String): Int {
+        val entrantIDs = waitlistEntrantIDs()
+        if (entrantIDs.isEmpty()) return 0
+        val ownerID = appState.userID.orEmpty()
+        val now = System.currentTimeMillis()
+        val text = if (title.isBlank()) body.trim() else "${title.trim()}\n${body.trim()}"
+
+        entrantIDs.forEach { entrantID ->
+            appState.chat.addMessage(
+                ChatMessage(
+                    messageID = UUID.randomUUID().toString(),
+                    campsiteID = campsite.campsiteID,
+                    campsiteName = campsite.getName(),
+                    sender = ownerName,
+                    timestamp = Date(now).toString(),
+                    text = text,
+                    fromOwner = true,
+                    entrantID = entrantID,
+                    ownerID = ownerID,
+                    automated = false,
+                    type = MESSAGE_TEXT,
+                    sentAt = now
+                )
+            )
+        }
+        CreateAlert(entrantIDs, ownerName, title.trim().ifBlank { campsite.getName() }, body.trim())
+        return entrantIDs.size
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Send alert to entrants of ${campsite.getName()}") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(onClick = { showSentAlerts = true }) {
+                    Text("View sent notifications")
+                }
                 OutlinedTextField(
                     value = alertTitle,
                     onValueChange = { alertTitle = it },
-                    label = { Text("Title", fontSize = 11.sp) },
-                    modifier = Modifier.fillMaxWidth().padding(5.dp),
-                    singleLine = true
+                    label = { Text("Title (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
-
                 OutlinedTextField(
                     value = alertBody,
                     onValueChange = { alertBody = it },
-                    label = { Text("Message", fontSize = 11.sp) },
-                    modifier = Modifier.weight(1f).fillMaxWidth().padding(5.dp),
-                    singleLine = true
+                    label = { Text("Message") },
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Button(
-                    onClick = {
-                        CreateAlert(campsite, ownerName, alertTitle, alertBody)
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = alertBody.isNotBlank(),
+                onClick = {
+                    val count = sendToWaitlist(alertTitle, alertBody)
+                    if (count == 0) {
+                        Toast.makeText(context, "No entrants on the waitlist", Toast.LENGTH_LONG).show()
+                    } else {
+                        Toast.makeText(context, "Sent to $count entrant(s)", Toast.LENGTH_SHORT).show()
                         alertTitle = ""
                         alertBody = ""
                         onDismiss()
-                    },
-                    modifier = Modifier.fillMaxWidth().padding(5.dp)
-                ){
-                    Text("Send Alert")
+                    }
                 }
-                Spacer(modifier = Modifier.weight(1f))
-
-
+            ) {
+                Text("Send Alert")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
             }
         }
+    )
 
+    if (showSentAlerts) {
+        // Group the per-entrant copies back into one row per send
+        val entrantNames = appState.entrants.entrants.associate {
+            it.getUserID() to it.name.ifBlank { it.username }
+        }
+        val sent = appState.chat.messages
+            .filter {
+                it.campsiteID == campsite.campsiteID &&
+                        it.ownerID == appState.userID &&
+                        it.fromOwner && !it.automated
+            }
+            .groupBy { it.sentAt to it.text }
+            .map { (key, group) -> Triple(key.first, key.second, group.map { it.entrantID }) }
+            .sortedByDescending { it.first }
+
+        AlertDialog(
+            onDismissRequest = { showSentAlerts = false },
+            title = { Text("Notifications sent") },
+            text = {
+                if (sent.isEmpty()) {
+                    Text("No notifications have been sent.")
+                } else {
+                    LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                        items(sent, key = { "${it.first}-${it.second.hashCode()}" }) { (sentAt, text, recipients) ->
+                            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                                Text(text, fontWeight = FontWeight.Bold)
+                                Text(
+                                    format.format(Date(sentAt)),
+                                    fontSize = 12.sp,
+                                    color = Color.Gray
+                                )
+                                Text(
+                                    "To: " + recipients.joinToString {
+                                        entrantNames[it]?.ifBlank { null } ?: it
+                                    },
+                                    fontSize = 12.sp,
+                                    color = Color.Gray
+                                )
+                            }
+                            HorizontalDivider()
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSentAlerts = false }) { Text("Close") }
+            }
+        )
     }
-
-
 }

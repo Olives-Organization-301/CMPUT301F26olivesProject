@@ -4,6 +4,7 @@ import androidx.compose.runtime.mutableStateListOf
 import com.example.code.classes.CampsiteOwner
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.firestore
+import com.google.firebase.firestore.SetOptions
 
 /** Database used to let campsite owners persist in the database
  */
@@ -11,7 +12,6 @@ class DatabaseCampsiteOwners {
     private val db = Firebase.firestore
     private val campsiteOwnersRef = db.collection("CampsiteOwners")
     private val _campsiteOwners = mutableStateListOf<CampsiteOwner>()
-
 
     val campsiteOwners: List<CampsiteOwner> get() = _campsiteOwners
 
@@ -23,11 +23,9 @@ class DatabaseCampsiteOwners {
             }
             if (snapshots == null) return@addSnapshotListener
             val list = snapshots.documents.map { doc ->
-                CampsiteOwner(
-                    username = doc.getString("username") ?: doc.getString("name") ?: doc.id,
-                    email = doc.getString("email") ?: "",
-                    userID = doc.id
-                )
+                val owner = doc.toObject(CampsiteOwner::class.java) ?: CampsiteOwner()
+                owner.setUserID(doc.id)
+                owner
             }
             _campsiteOwners.clear()
             _campsiteOwners.addAll(list)
@@ -39,11 +37,9 @@ class DatabaseCampsiteOwners {
         campsiteOwnersRef.get()
             .addOnSuccessListener { snapshot ->
                 val list = snapshot.documents.map { doc ->
-                    CampsiteOwner(
-                        username = doc.getString("username") ?: doc.getString("name") ?: doc.id,
-                        email = doc.getString("email") ?: "",
-                        userID = doc.id
-                    )
+                    val owner = doc.toObject(CampsiteOwner::class.java) ?: CampsiteOwner()
+                    owner.setUserID(doc.id)
+                    owner
                 }
                 _campsiteOwners.clear()
                 _campsiteOwners.addAll(list)
@@ -61,19 +57,33 @@ class DatabaseCampsiteOwners {
         campsiteOwnersRef.document(campsiteOwner.getUserID()).set(campsiteOwner)
     }
 
+    fun updateCampsiteOwner(owner: CampsiteOwner) {
+        val index = _campsiteOwners.indexOfFirst { it.getUserID() == owner.getUserID() }
+        if (index != -1) {
+            _campsiteOwners[index] = owner
+        }
+        campsiteOwnersRef.document(owner.getUserID()).set(owner, SetOptions.merge())
+    }
+
     fun updateCampsiteOwnerUsername(campsiteOwner: CampsiteOwner, newUsername: String) {
         campsiteOwner.username = newUsername
         val index = _campsiteOwners.indexOfFirst { it.getUserID() == campsiteOwner.getUserID() }
         if (index != -1) {
             _campsiteOwners[index] = campsiteOwner
         }
-        campsiteOwnersRef.document(campsiteOwner.getUserID()).set(campsiteOwner)
+        campsiteOwnersRef.document(campsiteOwner.getUserID()).set(campsiteOwner, SetOptions.merge())
     }
 
     fun deleteCampsiteOwner(campsiteOwner: CampsiteOwner) {
         _campsiteOwners.removeAll { it.getUserID() == campsiteOwner.getUserID() }
         campsiteOwnersRef.document(campsiteOwner.getUserID()).delete()
     }
+
+    /** Loads the template saved by this owner's last successful campsite creation. */
+    fun getDefaultCampsiteRules(ownerID: String) =
+        campsiteOwnersRef.document(ownerID).get().continueWith { result ->
+            (result.result.get("defaultCampsiteRules") as? List<*>)?.filterIsInstance<String>().orEmpty()
+        }
 
     // Search for campsite owner by document ID
     fun searchCampsiteOwner(ownerID: String, onResult: (CampsiteOwner?) -> Unit) {
@@ -83,8 +93,26 @@ class DatabaseCampsiteOwners {
                     val owner = doc.toObject(CampsiteOwner::class.java)
                     if (owner != null) {
                         owner.setUserID(doc.id)
+                        // Scope image to this owner using campsiteownerID
+                        db.collection("images")
+                            .whereEqualTo("campsiteownerID", ownerID)
+                            .get()
+                            .addOnSuccessListener { imgSnap ->
+                                val latestImgDoc = imgSnap.documents
+                                    .filterNot { it.contains("campsiteID") }
+                                    .maxByOrNull { it.getLong("timestamp") ?: 0L }
+                                val pfpData = latestImgDoc?.getString("imageData") ?: latestImgDoc?.getString("profileImage")
+                                if (!pfpData.isNullOrBlank() && latestImgDoc?.getString("campsiteownerID") == ownerID) {
+                                    owner.profileImage = pfpData
+                                }
+                                onResult(owner)
+                            }
+                            .addOnFailureListener {
+                                onResult(owner)
+                            }
+                    } else {
+                        onResult(null)
                     }
-                    onResult(owner)
                 } else {
                     onResult(null)
                 }
@@ -107,6 +135,9 @@ class DatabaseCampsiteOwners {
                     val owner = matchingDoc.toObject(CampsiteOwner::class.java)
                     if (owner != null) {
                         owner.setUserID(matchingDoc.id)
+                        searchCampsiteOwner(owner.getUserID()) { fullyLoaded ->
+                            onResult(fullyLoaded ?: owner)
+                        }
                     } else {
                         val fallback = CampsiteOwner(
                             username = matchingDoc.getString("username") ?: cleanEmail.substringBefore("@"),
@@ -114,9 +145,7 @@ class DatabaseCampsiteOwners {
                             userID = matchingDoc.id
                         )
                         onResult(fallback)
-                        return@addOnSuccessListener
                     }
-                    onResult(owner)
                 } else {
                     onResult(null)
                 }

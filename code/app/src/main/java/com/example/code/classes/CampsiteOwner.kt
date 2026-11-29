@@ -1,14 +1,30 @@
 package com.example.code.classes
+
 import android.os.Build
 import androidx.annotation.RequiresApi
 import com.example.code.DatabaseCampsites
+
 /** CampsiteOwner Class used to represent the campsite Owner Actor
- *
+ * @param username              username for User
+ * @param email                 Email for User
+ * @param userID                userID for identifying with User ID
+ * @param phoneNumber           Phone number to store owner with
+ * @param description           Profile Description
+ * @param name                  Given Name
+ * @param dateOfBirth           Birthday
+ * @param wantsNotifications    Boolean to see if they want notifications
+ * @param profileImage          String to add Username
  */
 class CampsiteOwner(
     username: String = "",
     email: String = "",
-    userID: String = ""
+    userID: String = "",
+    var phoneNumber: String = "",
+    var description: String = "",
+    var name: String = "",
+    var dateOfBirth: String = "",
+    var wantsNotifications: Boolean = true,
+    var profileImage: String = "",
 ): User(username, email, userID) {
 
     // Have a list of Campsites
@@ -21,5 +37,4 @@ class CampsiteOwner(
     fun viewCampsites(databaseCampsites: DatabaseCampsites, onResult: (List<Campsite>) -> Unit) {
         databaseCampsites.getCampsitesForOwner(getUserID(), onResult)
     }
-
 }

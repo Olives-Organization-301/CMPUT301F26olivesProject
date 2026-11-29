@@ -5,12 +5,17 @@ import androidx.annotation.RequiresApi
 import androidx.compose.runtime.mutableStateListOf
 import com.example.code.classes.Campsite
 import com.example.code.classes.Coordinates
+import com.example.code.classes.Review
+import com.example.code.classes.ReviewReply
 import com.google.firebase.Firebase
+import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.firestore
 import java.time.LocalDateTime
 import kotlin.random.Random
@@ -26,10 +31,12 @@ import kotlin.random.Random
 
 // From Gabe; I edited Campsite Details in order to change the dates of the campsites, so it requires this API (Sorry)
 @RequiresApi(Build.VERSION_CODES.O)
-class DatabaseCampsites {
-    private val db = Firebase.firestore
+class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) {
     private val campsitesRef = db.collection("campsites")
+    private val imagesRef = db.collection("images")
     private val _campsites = mutableStateListOf<Campsite>()
+    internal val sharedLotteries by lazy { SharedLotteryRepository(db) }
+    internal val lotteryDraws by lazy { LotteryDrawRepository(db, ::parseCampsiteDocument, sharedLotteries::parse) }
 
     val campsites: List<Campsite> get() = _campsites
 
@@ -75,11 +82,13 @@ class DatabaseCampsites {
             ?: doc?.getString("address")
             ?: ""
 
-        return Coordinates(country, region, city, address)
+        val latitude = (coordMap?.get("latitude") as? Number)?.toDouble()
+        val longitude = (coordMap?.get("longitude") as? Number)?.toDouble()
+        return Coordinates(country, region, city, address, latitude, longitude)
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
-    private fun parseCampsiteDocument(doc: DocumentSnapshot): Campsite? {
+    private fun parseCampsiteDocument(doc: DocumentSnapshot, migrateLegacyFields: Boolean = true): Campsite? {
         return try {
             if (!doc.exists()) return null
 
@@ -139,8 +148,8 @@ class DatabaseCampsites {
 
             // Older campsites never saved their lottery dates. Give them the same default as a new
             // campsite (a 7-day lottery starting now) and save it once, so the dates stop changing.
-            if (start == null && end == null) {
-                start = LocalDateTime.now().withNano(0)
+            if (migrateLegacyFields && start == null && end == null) {
+                start = lotteryNow().withNano(0)
                 end = start.plusDays(7)
                 campsitesRef.document(doc.id)
                     .update(
@@ -162,8 +171,8 @@ class DatabaseCampsites {
                 price = price,
                 rating = rating,
                 coordinates = coords,
-                thumbnailImage = doc.getString("thumbnailImage"),
-                detailsImage = doc.getString("detailsImage"),
+                thumbnailImage = doc.get("thumbnailImage") as? String,
+                detailsImage = doc.get("detailsImage") as? String,
                 lotteryStartDate = start,
                 lotteryEndDate = end,
                 vacationStartTimes = vacationTimes.toMutableList(),
@@ -173,7 +182,12 @@ class DatabaseCampsites {
                 // Fold them into the waiting list and drop the old field once, so it stops existing.
                 val legacyActive = (doc.get("activeLotteryList") as? List<*>)?.filterIsInstance<String>()
                 campsite.setWaitingList((waiting + legacyActive.orEmpty()).distinct())
-                if (legacyActive != null) {
+                campsite.waitlistCapacity = (doc.get("waitlistCapacity") as? Number)?.toInt()?.takeIf { it > 0 }
+                campsite.lotteryDrawnAt = (doc.get("lotteryDrawnAt") as? Number)?.toLong()
+                campsite.lotteryNotificationsPending = doc.getBoolean("lotteryNotificationsPending") == true
+                campsite.sharedLotteryID = doc.getString("lotteryID")?.takeIf { it.isNotBlank() }
+                campsite.allowSharedLottery = doc.getBoolean("allowSharedLottery") == true
+                if (legacyActive != null && migrateLegacyFields) {
                     val update = mutableMapOf<String, Any>("activeLotteryList" to FieldValue.delete())
                     if (legacyActive.isNotEmpty()) {
                         update["waitingList"] = FieldValue.arrayUnion(*legacyActive.toTypedArray())
@@ -192,6 +206,10 @@ class DatabaseCampsites {
                         if (key is String && ids != null) key to ids else null
                     }?.toMap()
                 if (winners != null) campsite.setLocationWinners(winners)
+                doc.getString("description")?.let { campsite.setDescription(it) }
+                (doc.get("tags") as? List<*>)?.filterIsInstance<String>()?.let { campsite.setTags(it) }
+                val rulesList = (doc.get("rules") as? List<*>)?.filterIsInstance<String>()
+                if (rulesList != null) campsite.setRules(rulesList)
             }
         } catch (e: Exception) {
             android.util.Log.e("DB", "Failed to parse document ${doc.id}", e)
@@ -234,16 +252,125 @@ class DatabaseCampsites {
             }
     }
 
-    fun addCampsite(campsite: Campsite) {
-        try {
-            if (!_campsites.any { it.campsiteID == campsite.campsiteID }) {
-                _campsites.add(campsite)
+    /**
+     * Creates a campsite and its optional photo. When [saveRulesAsOwnerDefault] is true,
+     * the same batch saves the published rules as the owner's template for new listings.
+     * See [AddEditCampsite] for the Codex prompt that introduced the template.
+     */
+    fun addCampsite(campsite: Campsite, saveRulesAsOwnerDefault: Boolean = false): Task<Void> {
+        if (_campsites.none { it.campsiteID == campsite.campsiteID }) {
+            _campsites.add(campsite)
+        }
+        val batch = db.batch()
+        val campsiteID = campsite.campsiteID
+        batch.set(campsitesRef.document(campsiteID), campsite.toMap())
+        if (saveRulesAsOwnerDefault) {
+            batch.set(
+                db.collection("CampsiteOwners").document(campsite.getOwnerID()),
+                mapOf("defaultCampsiteRules" to campsite.getRules()),
+                SetOptions.merge()
+            )
+        }
+        campsite.detailsPhoto()?.takeIf { it.isNotBlank() }?.let { photo ->
+            batch.set(
+                campsiteImageRef(campsiteID),
+                campsiteImageRecord(campsiteID, campsite.getOwnerID(), campsite.getName(), photo)
+            )
+        }
+        return batch.commit()
+            .addOnFailureListener { _campsites.remove(campsite) }
+    }
+
+    /** # Database Campsites
+     *  Saves the owner's edits to an existing listing, including its published rules.
+     *  The template for new listings is saved by [addCampsite].
+     *
+     *  Prompt: "US 02.01.02 As a campsite owner, I want to provide campsite details including
+     *  name, location, description (amenities), maximum occupancy, map location, optional image, and tags."
+     *  Implemented with Android Studio AI Agent.
+     */
+    fun updateCampsiteDetails(
+        campsiteID: String,
+        name: String,
+        location: String,
+        description: String,
+        maxOccupancy: Int,
+        latitude: Double?,
+        longitude: Double?,
+        tags: List<String>,
+        rules: List<String>,
+        availableStayRange: Pair<LocalDateTime, LocalDateTime>? = null,
+    ): Task<Void> {
+        val fields = mutableMapOf<String, Any>(
+            "name" to name,
+            "description" to description,
+            "maxOccupancy" to listOf(maxOccupancy),
+            "tags" to tags,
+            "rules" to rules,
+            "coordinates" to listOf(
+                Coordinates("Canada", "", location, location, latitude, longitude).toMap()
+            )
+        )
+        if (availableStayRange != null) {
+            fields["vacationStartTimes"] = listOf(mapOf(
+                "start" to availableStayRange.first.toString(),
+                "end" to availableStayRange.second.toString()
+            ))
+        }
+        return campsitesRef.document(campsiteID).update(fields)
+    }
+
+    /** A null image leaves both fields untouched. An empty image removes the saved photo. */
+    fun updateCampsiteListing(campsiteID: String, name: String, image: String?): Task<Void> {
+        val campsiteRef = campsitesRef.document(campsiteID)
+        val imageRef = campsiteImageRef(campsiteID)
+        return db.runTransaction<Void> { transaction ->
+            val campsite = transaction.get(campsiteRef)
+            val fields = mutableMapOf<String, Any?>("name" to name)
+            if (image != null) {
+                fields["detailsImage"] = image.ifBlank { null }
+                fields["thumbnailImage"] = image.ifBlank { null }
             }
-            campsitesRef.document(campsite.campsiteID).set(campsite.toMap())
-        } catch (e: Exception) {
-            // Catch exception
+            val photo = image ?: (campsite.get("detailsImage") as? String)
+                ?.takeIf { it.isNotBlank() } ?: (campsite.get("thumbnailImage") as? String)
+            transaction.update(campsiteRef, fields)
+            if (!photo.isNullOrBlank()) {
+                val ownerID = (campsite.get("ownerID") ?: campsite.get("OwnerID")
+                    ?: campsite.get("ownerId") ?: campsite.get("owner_id"))?.toString().orEmpty()
+                transaction.set(imageRef, campsiteImageRecord(campsiteID, ownerID, name, photo))
+            } else if (image != null) {
+                transaction.delete(imageRef)
+            }
+            null
         }
     }
+
+    private fun campsiteImageRef(campsiteID: String) = imagesRef.document("campsite_$campsiteID")
+
+    private fun campsiteImageRecord(campsiteID: String, ownerID: String, name: String, photo: String) =
+        mapOf(
+            "campsiteID" to campsiteID,
+            "campsiteownerID" to ownerID,
+            "campsiteName" to name,
+            "campsiteImage" to photo,
+            "imageData" to photo,
+            "timestamp" to System.currentTimeMillis()
+        )
+
+    //claude.ai used for creating the removeCampsiteImage function and it's accompanying methods
+    //In the main kotlin functions.
+    //chat here: https://claude.ai/share/cdf52d32-f73c-4fc2-b19e-b7015e307051
+
+    fun removeCampsiteImage(campsiteID: String): Task<Void>{
+        val batch = db.batch()
+        batch.update(
+            campsitesRef.document(campsiteID),
+            mapOf("detailsImage" to null, "thumbnailImage" to null)
+        )
+        batch.delete(campsiteImageRef(campsiteID))
+        return batch.commit()
+    }
+
 
     fun updateCampsiteName(campsite: Campsite, newName: String) {
         try {
@@ -277,18 +404,28 @@ class DatabaseCampsites {
      *  Conversation: https://claude.ai/share/ae294592-b4fe-497b-86a9-a45c32b331e2
      *  Date: Nov 20, 2026
      */
-    fun addToWaitingList(
+    internal fun addToWaitingList(
         campsite: Campsite,
         entrantID: String,
-        onComplete: (Boolean) -> Unit = {}
+        onComplete: (WaitlistJoinResult) -> Unit = {}
     ) {
-        campsite.addEntrant(entrantID)
-        campsitesRef.document(campsite.campsiteID)
-            .update("waitingList", FieldValue.arrayUnion(entrantID))
-            .addOnSuccessListener { onComplete(true) }
+        val ref = campsitesRef.document(campsite.campsiteID)
+        db.runTransaction { transaction ->
+            val current = parseCampsiteDocument(transaction.get(ref), migrateLegacyFields = false)
+                ?: return@runTransaction WaitlistJoinResult.FAILED
+            if (current.sharedLotteryID != null) return@runTransaction WaitlistJoinResult.FAILED
+            val result = current.waitlistJoinResult(entrantID, lotteryNow())
+            if (result == WaitlistJoinResult.JOINED && !current.entrantInList(entrantID)) {
+                transaction.update(ref, "waitingList", FieldValue.arrayUnion(entrantID))
+            }
+            result
+        }.addOnSuccessListener { result ->
+            if (result == WaitlistJoinResult.JOINED) campsite.addEntrant(entrantID)
+            onComplete(result)
+        }
             .addOnFailureListener { e ->
                 android.util.Log.e("DB", "addToWaitingList failed for ${campsite.campsiteID}", e)
-                onComplete(false)
+                onComplete(WaitlistJoinResult.FAILED)
             }
     }
 
@@ -303,8 +440,17 @@ class DatabaseCampsites {
         entrantID: String,
         onComplete: (Boolean) -> Unit = {}
     ) {
-        campsite.removeEntrant(entrantID)
-        removeFromWaitingList(campsite.campsiteID, entrantID, onComplete)
+        val groupID = campsite.sharedLotteryID
+        if (groupID != null) {
+            sharedLotteries.updateEntry(groupID, entrantID, join = false).addOnCompleteListener {
+                onComplete(it.isSuccessful && it.result == WaitlistJoinResult.JOINED)
+            }
+            return
+        }
+        removeFromWaitingList(campsite.campsiteID, entrantID) { removed ->
+            if (removed) campsite.removeEntrant(entrantID)
+            onComplete(removed)
+        }
     }
 
     /** Same as above, but only needs the campsite's ID (for when the Campsite object isn't loaded). */
@@ -313,10 +459,32 @@ class DatabaseCampsites {
         entrantID: String,
         onComplete: (Boolean) -> Unit = {}
     ) {
-        _campsites.firstOrNull { it.campsiteID == campsiteID }?.removeEntrant(entrantID)
-        campsitesRef.document(campsiteID)
-            .update("waitingList", FieldValue.arrayRemove(entrantID))
-            .addOnSuccessListener { onComplete(true) }
+        val groupID = _campsites.firstOrNull { it.campsiteID == campsiteID }?.sharedLotteryID
+        if (groupID != null) {
+            sharedLotteries.updateEntry(groupID, entrantID, join = false).addOnCompleteListener {
+                onComplete(it.isSuccessful && it.result == WaitlistJoinResult.JOINED)
+            }
+            return
+        }
+        val ref = campsitesRef.document(campsiteID)
+        db.runTransaction { transaction ->
+            val snapshot = transaction.get(ref)
+            val current = parseCampsiteDocument(snapshot, migrateLegacyFields = false)
+                ?: return@runTransaction false
+            if (current.sharedLotteryID != null ||
+                waitlistGate(current.getStartDate(), current.getEndDate(), current.isLotteryDrawn(), lotteryNow()) != WaitlistJoinResult.JOINED) {
+                return@runTransaction false
+            }
+            val updates = mutableMapOf<String, Any>("waitingList" to FieldValue.arrayRemove(entrantID))
+            if (snapshot.contains("activeLotteryList")) {
+                updates["activeLotteryList"] = FieldValue.arrayRemove(entrantID)
+            }
+            transaction.update(ref, updates)
+            true
+        }.addOnSuccessListener { removed ->
+            if (removed) _campsites.firstOrNull { it.campsiteID == campsiteID }?.removeEntrant(entrantID)
+            onComplete(removed)
+        }
             .addOnFailureListener { e ->
                 android.util.Log.e("DB", "removeFromWaitingList failed for $campsiteID", e)
                 onComplete(false)
@@ -369,27 +537,153 @@ class DatabaseCampsites {
     fun deleteCampsite(campsite: Campsite) {
         try {
             _campsites.removeAll { it.campsiteID == campsite.campsiteID }
-            campsitesRef.document(campsite.campsiteID).delete()
+            db.batch()
+                .delete(campsitesRef.document(campsite.campsiteID))
+                .delete(campsiteImageRef(campsite.campsiteID))
+                .commit()
         } catch (e: Exception) {
             // Catch exception
         }
     }
 
-    @RequiresApi(Build.VERSION_CODES.O)
-    /** Saves the result of campsite.generateFinalList() (finalList + locationWinners) */
-    fun saveLotteryResults(campsite: Campsite, onComplete: (Boolean) -> Unit = {}) {
-        campsitesRef.document(campsite.campsiteID)
-            .update(
-                mapOf(
-                    "finalList" to campsite.getFinalList(),
-                    "locationWinners" to campsite.getLocationWinners()
-                )
-            )
-            .addOnSuccessListener { onComplete(true) }
-            .addOnFailureListener { e ->
-                android.util.Log.e("DB", "saveLotteryResults failed for ${campsite.campsiteID}", e)
-                onComplete(false)
+    /** Saves the dates and optional cap together after checking the live waitlist. */
+    internal fun updateLotteryListing(
+        campsiteID: String,
+        ownerID: String,
+        start: LocalDateTime,
+        end: LocalDateTime,
+        capacity: Int?,
+    ): Task<Boolean> {
+        val ref = campsitesRef.document(campsiteID)
+        return db.runTransaction { transaction ->
+            val campsite = parseCampsiteDocument(transaction.get(ref), migrateLegacyFields = false)
+                ?: return@runTransaction false
+            if (campsite.getOwnerID() != ownerID || campsite.sharedLotteryID != null ||
+                !campsite.canEditLottery(start, end, capacity, lotteryNow())) {
+                return@runTransaction false
             }
+            transaction.update(ref, mapOf(
+                "lotteryStartDate" to start.toString(),
+                "lotteryEndDate" to end.toString(),
+                "waitlistCapacity" to capacity
+            ))
+            true
+        }
+    }
+
+    /**
+     * Only the site's owner can offer an unassigned campsite to another owner's lottery.
+     * Codex prompt: "so how can campsite owners basically collab" (US 02.04.08).
+     */
+    internal fun setSharedLotteryOffer(campsiteID: String, ownerID: String, offered: Boolean): Task<Boolean> {
+        val ref = campsitesRef.document(campsiteID)
+        return db.runTransaction { tx ->
+            val site = tx.get(ref)
+            val siteOwner = sequenceOf("ownerID", "OwnerID", "ownerId", "owner_id")
+                .firstNotNullOfOrNull { site.get(it)?.toString() }
+            if (!site.exists() || siteOwner != ownerID ||
+                !site.getString("lotteryID").isNullOrBlank()) return@runTransaction false
+            tx.update(ref, "allowSharedLottery", offered)
+            true
+        }
+    }
+
+    private fun reviews(campsiteID: String) = campsitesRef.document(campsiteID).collection("reviews")
+
+    internal fun observeReviews(campsiteID: String, onResult: (List<Review>?) -> Unit) =
+        reviews(campsiteID).orderBy("createdAt").addSnapshotListener { snapshot, error ->
+            onResult(if (error != null) null else snapshot?.documents?.map { doc ->
+                Review(doc.id, doc.getString("entrantID").orEmpty(), campsiteID,
+                    doc.getLong("rating")?.toInt() ?: 0, doc.getString("review").orEmpty(),
+                    doc.getString("authorName").orEmpty()).apply {
+                    @Suppress("UNCHECKED_CAST")
+                    upvotedEntrants = (doc.get("upvotedEntrants") as? List<String>).orEmpty().toMutableList()
+                    @Suppress("UNCHECKED_CAST")
+                    downvotedEntrants = (doc.get("downvotedEntrants") as? List<String>).orEmpty().toMutableList()
+                }
+            })
+        }
+
+    /** Recomputes the campsite's rating (out of 5) as the mean of all its reviews and saves it.
+     *  Reviews store their rating out of 10, so each one is halved. */
+    internal fun refreshCampsiteRating(campsiteID: String): Task<Void> =
+        reviews(campsiteID).get().continueWithTask { task ->
+            val ratings = task.result.documents.mapNotNull { it.getLong("rating") }.filter { it > 0 }
+            val average = if (ratings.isEmpty()) null
+                else Math.round(ratings.average() / 2.0 * 10.0) / 10f // one decimal place
+            _campsites.firstOrNull { it.campsiteID == campsiteID }?.setRating(average)
+            campsitesRef.document(campsiteID).update("rating", average)
+        }
+
+    /** Sets this entrant's vote on a review: 1 = upvote, -1 = downvote, 0 = remove their vote.
+     *  An entrant can only be in one of the two lists at a time. */
+    internal fun voteOnReview(review: Review, entrantID: String, vote: Int): Task<Void> {
+        val ref = reviews(review.campsiteID).document(review.reviewID)
+        return ref.update(mapOf(
+            "upvotedEntrants" to if (vote == 1) FieldValue.arrayUnion(entrantID) else FieldValue.arrayRemove(entrantID),
+            "downvotedEntrants" to if (vote == -1) FieldValue.arrayUnion(entrantID) else FieldValue.arrayRemove(entrantID)
+        ))
+    }
+
+    internal fun postReview(review: Review): Task<Boolean> {
+        val ref = reviews(review.campsiteID).document(review.entrantID)
+        return db.runTransaction { transaction ->
+            if (transaction.get(ref).exists()) return@runTransaction false
+            transaction.set(ref, mapOf(
+                "entrantID" to review.entrantID, "authorName" to review.authorName,
+                "rating" to review.rating, "review" to review.review,
+                "upvotedEntrants" to emptyList<String>(), "downvotedEntrants" to emptyList<String>(),
+                "createdAt" to FieldValue.serverTimestamp()
+            ))
+            true
+        }.continueWithTask { posted ->
+            // Once the review is saved, update the campsite's aggregate rating to include it
+            if (posted.isSuccessful && posted.result == true) {
+                refreshCampsiteRating(review.campsiteID).continueWith { true }
+            } else posted
+        }
+    }
+
+    //claude.ai used to create remove campsite ratings and reviews and it's following functions
+    //in the main methods.
+    //chat here: https://claude.ai/share/cdf52d32-f73c-4fc2-b19e-b7015e307051
+
+    internal fun removeReviewRating(review: Review): Task<Void> =
+        reviews(review.campsiteID).document(review.reviewID)
+            .update("rating", FieldValue.delete())
+            .onSuccessTask { refreshCampsiteRating(review.campsiteID) }
+
+    internal fun deleteReview(review: Review): Task<Void> {
+        val reviewRef = reviews(review.campsiteID).document(review.reviewID)
+        return reviewRef.collection("replies").get().continueWithTask { task ->
+            val batch = db.batch()
+            task.result?.documents?.forEach { batch.delete(it.reference) }
+            batch.delete(reviewRef)
+            batch.commit()
+        }.onSuccessTask { refreshCampsiteRating(review.campsiteID) }
+    }
+
+
+    internal fun observeReviewReplies(review: Review, onResult: (List<ReviewReply>?) -> Unit) =
+        reviews(review.campsiteID).document(review.reviewID).collection("replies").orderBy("createdAt")
+            .addSnapshotListener { snapshot, error ->
+                onResult(if (error != null) null else snapshot?.documents?.map { doc ->
+                    ReviewReply(doc.id, review.reviewID, doc.getString("entrantID").orEmpty(),
+                        review.campsiteID, doc.getString("contents").orEmpty(), doc.getString("authorName").orEmpty())
+                })
+            }
+
+    internal fun postReviewReply(reply: ReviewReply): Task<Boolean> {
+        val review = reviews(reply.campsiteID).document(reply.parentReviewID)
+        val ref = review.collection("replies").document()
+        return db.runTransaction { transaction ->
+            if (!transaction.get(review).exists()) return@runTransaction false
+            transaction.set(ref, mapOf(
+                "entrantID" to reply.entrantID, "authorName" to reply.authorName,
+                "contents" to reply.contents, "createdAt" to FieldValue.serverTimestamp()
+            ))
+            true
+        }
     }
 
     fun searchCampsite(campsiteID: String, onResult: (Campsite?) -> Unit) {

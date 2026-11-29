@@ -3,6 +3,7 @@ package com.example.code
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -14,14 +15,21 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.code.classes.AppState
+import com.example.code.classes.Campsite
+import com.example.code.classes.ChatMessage
 import com.example.code.classes.Entrant
 import io.mockk.every
+import io.mockk.justRun
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import io.mockk.verify
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,6 +44,18 @@ class EntrantProfileTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
+    @Before
+    fun stubImageWrites() {
+        mockkStatic("com.example.code.EntrantProfileScreenKt")
+        justRun { saveImageRecordToFirestore(any(), any(), any(), any(), any()) }
+        justRun { deleteEntrantImagesFromFirestore(any()) }
+    }
+
+    @After
+    fun restoreImageWrites() {
+        unmockkStatic("com.example.code.EntrantProfileScreenKt")
+    }
+
     /**
      * Builds an AppState whose databases are MockK stand-ins, so the UI tests never touch Firestore.
      * - entrants.entrants returns the fake "database" list
@@ -44,7 +64,11 @@ class EntrantProfileTest {
      * - entrants.updateEntrant does nothing (relaxed); check it with verify { }
      * - userID is set to loggedIn's ID, as if they had just logged in
      */
-    private fun fakeAppState(allEntrants: List<Entrant>, loggedIn: Entrant): AppState {
+    private fun fakeAppState(
+        allEntrants: List<Entrant>,
+        loggedIn: Entrant,
+        messages: List<ChatMessage> = emptyList(),
+    ): AppState {
         val db = allEntrants.toMutableList()
 
         val entrants = mockk<DatabaseEntrants>(relaxed = true)
@@ -58,15 +82,29 @@ class EntrantProfileTest {
             db.removeAll { it.getUserID() == target.getUserID() }
         }
 
+        val campsites = mockk<DatabaseCampsites>(relaxed = true)
+        every { campsites.campsites } returns listOf(
+            campsite("banff-site", "Banff National Park"),
+            campsite("jasper-site", "Jasper Lake"),
+            campsite("yoho-site", "Yoho Valley")
+        )
+        val chat = mockk<DatabaseChat>(relaxed = true)
+        every { chat.messages } returns messages
         val appState = AppState(
             admins = mockk(relaxed = true),
             owners = mockk(relaxed = true),
-            campsites = mockk(relaxed = true),
+            campsites = campsites,
             entrants = entrants,
-            alerts = mockk(relaxed = true)
+            alerts = mockk(relaxed = true),
+            chat = chat
         )
         appState.userID = loggedIn.getUserID()
         return appState
+    }
+
+    private fun campsite(id: String, name: String): Campsite = mockk {
+        every { campsiteID } returns id
+        every { getName() } returns name
     }
 
     // Main entrant: used for viewing, policy and editing
@@ -80,8 +118,8 @@ class EntrantProfileTest {
         dateOfBirth = "2001-04-23",
         profileImage = ""   // No profile picture (blank)
     ).apply {
-        addCampsite("Past_Campsites", "Banff National Park")
-        addCampsite("Past_Campsites", "Jasper Lake")
+        addCampsite(PAST_CAMPSITES, "banff-site")
+        addCampsite(PAST_CAMPSITES, "jasper-site")
     }
 
     // Second entrant: the one that gets deleted
@@ -95,7 +133,7 @@ class EntrantProfileTest {
         dateOfBirth = "1999-12-31",
         profileImage = ""   // No profile picture (blank)
     ).apply {
-        addCampsite("Past_Campsites", "Yoho Valley")
+        addCampsite(PAST_CAMPSITES, "yoho-site")
     }
 
     private fun openProfile(appState: AppState) {
@@ -139,8 +177,8 @@ class EntrantProfileTest {
         composeTestRule.onNodeWithText("Jasper Lake").assertIsDisplayed()
 
         // Buttons
-        composeTestRule.onNodeWithText("View User Policy").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Edit User Profile").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Policy").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Edit Profile").assertIsDisplayed()
 
         // The other entrant's information is not shown
         composeTestRule.onNodeWithText("Jane Smith").assertDoesNotExist()
@@ -148,6 +186,31 @@ class EntrantProfileTest {
         composeTestRule.onNodeWithText("Yoho Valley").assertDoesNotExist()
     }
 
+    /** Codex prompt: "ok show the campsite name and booked stay dates and make test cases for those" */
+    @Test
+    fun recentCampsitesShowNamesAndBookedDatesForTheSignedInEntrant() {
+        val john = johnDoe()
+        val booked = ChatMessage(
+            campsiteID = "banff-site",
+            entrantID = john.getUserID(),
+            type = RESERVATION_CONFIRMED,
+            locationIndex = 0,
+            stayDates = listOf("2025-06-03", "2025-06-01", "2025-06-03"),
+            sentAt = 1
+        )
+        val cancelled = booked.copy(locationIndex = 1, stayDates = listOf("2025-06-04"))
+        val cancellation = cancelled.copy(type = RESERVATION_DECLINED, sentAt = 2)
+        val otherEntrant = booked.copy(entrantID = "e_2", stayDates = listOf("2025-06-05"), sentAt = 3)
+        openProfile(fakeAppState(listOf(john), john, listOf(booked, cancelled, cancellation, otherEntrant)))
+
+        composeTestRule.onNodeWithText("Banff National Park").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Booked stay dates: 2025-06-01, 2025-06-03").assertIsDisplayed()
+        composeTestRule.onNodeWithText("banff-site").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Jasper Lake").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Booked stay dates unavailable").assertIsDisplayed()
+    }
+
+    // US 01.11.01
     @Test
     fun viewPolicyTest() {
         val john = johnDoe()
@@ -156,7 +219,7 @@ class EntrantProfileTest {
         // Policy is not open yet
         composeTestRule.onNodeWithText("User Policy").assertDoesNotExist()
 
-        composeTestRule.onNodeWithText("View User Policy").performClick()
+        composeTestRule.onNodeWithText("Policy").performClick()
         composeTestRule.waitForIdle()
 
         // Dialog title and every section (scroll to each since the dialog scrolls)
@@ -179,6 +242,7 @@ class EntrantProfileTest {
         composeTestRule.onNodeWithText("John Doe").assertIsDisplayed()
     }
 
+    // US 01.07.03
     @Test
     fun editProfileTest() {
         val john = johnDoe()
@@ -186,7 +250,7 @@ class EntrantProfileTest {
         val appState = fakeAppState(listOf(john, jane), loggedIn = john)
         openProfile(appState)
 
-        composeTestRule.onNodeWithText("Edit User Profile").performClick()
+        composeTestRule.onNodeWithText("Edit Profile").performClick()
         composeTestRule.waitForIdle()
 
         // Dialog starts with the current values
@@ -240,6 +304,7 @@ class EntrantProfileTest {
         assertEquals("jsmith", jane.username)
     }
 
+    // US 01.08.01
     @Test
     fun deleteProfileTest() {
         val john = johnDoe()
@@ -251,7 +316,7 @@ class EntrantProfileTest {
         composeTestRule.onNodeWithText("Jane Smith").assertIsDisplayed()
         assertEquals(2, appState.entrants.entrants.size)
 
-        composeTestRule.onNodeWithText("Edit User Profile").performClick()
+        composeTestRule.onNodeWithText("Edit Profile").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Delete Profile").performScrollTo().performClick()
         composeTestRule.waitForIdle()
@@ -275,7 +340,7 @@ class EntrantProfileTest {
     // Test if it's blank initially, then add first default picture
     // Once first default picture shows up, update it to the second default picture
     // After that, delete the profile picture and test that it's blank
-    // (The Photo Picker is a system screen tests can't drive, so "Swap test image" stands in for it)
+    // Select the built-in avatars through their thumbnails.
     @Test
     fun testProfilePicture() {
         val john = johnDoe()
@@ -292,11 +357,11 @@ class EntrantProfileTest {
         // Picture images are drawn with this description; the blank placeholder has none
         fun pictures() = composeTestRule.onAllNodesWithContentDescription("Profile picture")
         fun openEdit() {
-            composeTestRule.onNodeWithText("Edit User Profile").performClick()
+            composeTestRule.onNodeWithText("Edit Profile").performClick()
             composeTestRule.waitForIdle()
         }
-        fun click(text: String) {
-            composeTestRule.onNodeWithText(text).performScrollTo().performClick()
+        fun selectAvatar(description: String) {
+            composeTestRule.onNodeWithContentDescription(description).performScrollTo().performClick()
             composeTestRule.waitForIdle()
         }
         // Save is one of the dialog's own buttons, outside the scrolling content, so don't scroll to it
@@ -310,14 +375,11 @@ class EntrantProfileTest {
         pictures().assertCountEquals(0)
 
         openEdit()
-        composeTestRule.onNodeWithText("Add").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Update").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Choose from Gallery").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Remove").assertDoesNotExist()
 
         // 2. Add the first default picture
-        click("Swap test image")
-        composeTestRule.onNodeWithText("Add").assertDoesNotExist()
-        composeTestRule.onNodeWithText("Update").performScrollTo().assertIsDisplayed()
+        selectAvatar("Test Profile Avatar")
         composeTestRule.onNodeWithText("Remove").performScrollTo().assertIsDisplayed()
         // Nothing is saved until Save is pressed
         assertEquals("", john.profileImage)
@@ -331,8 +393,8 @@ class EntrantProfileTest {
         // 3. Update it to the second default picture
         openEdit()
         // The saved picture is loaded back into the dialog
-        composeTestRule.onNodeWithText("Update").performScrollTo().assertIsDisplayed()
-        click("Swap test image")
+        composeTestRule.onNodeWithText("Remove").performScrollTo().assertIsDisplayed()
+        selectAvatar("Test Gift Avatar")
         save()
 
         assertEquals(TEST_PFP_GIFT, john.profileImage)
@@ -341,8 +403,7 @@ class EntrantProfileTest {
 
         // 4. Remove it: blank again
         openEdit()
-        click("Remove")
-        composeTestRule.onNodeWithText("Add").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Remove").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Remove").assertDoesNotExist()
         save()
 

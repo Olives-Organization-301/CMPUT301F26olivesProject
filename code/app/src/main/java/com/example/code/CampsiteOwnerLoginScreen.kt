@@ -1,3 +1,13 @@
+/**
+ * Campsite owner account entry screen.
+ *
+ * [CampsiteOwnerLoginScreen] Provides email-based login and owner registration.
+ * Registration supports US 02.01.01 (register a campsite owner); after successful
+ * entry, the owner can continue to campsite registration and management on the
+ * dashboard documented in CampsiteOwnerMainScreen.kt.
+ *
+ * [LoginField] Reusable owner name and email input field.
+ */
 package com.example.code
 
 import android.os.Handler
@@ -47,6 +57,15 @@ private val FieldBackground = Color(0xFFF0E0D0)
 private val ButtonBlue = Color(0xFF274690)
 private val FieldLine = Color(0xFF333333)
 
+/**
+ * Campsite owner account entry screen, supporting both sign-up and email-based login.
+ * Sign-up registers the owner account (US 02.01.01); successful login opens the owner
+ * dashboard where campsite registration and management workflows are available.
+ *
+ * @param navController Navigation controller used to return or open the owner dashboard.
+ * @param appState Shared application state used to find or register the campsite owner.
+ * @param startInSignUp Opens the screen in sign-up mode when true.
+ */
 @Composable
 fun CampsiteOwnerLoginScreen(
     navController: NavController,
@@ -67,6 +86,13 @@ fun CampsiteOwnerLoginScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
+        TextButton(
+            onClick = { navController.popBackStack() },
+            modifier = Modifier.align(Alignment.Start)
+        ) {
+            Text("Back", color = ButtonBlue)
+        }
+
         Text(
             text = if (isSignUp) "Campsite Owner Sign Up" else "Campsite Owner Login",
             fontSize = 28.sp,

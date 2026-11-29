@@ -4,6 +4,8 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,6 +72,8 @@ fun MainSearchScreen(
     onUpdateCampsiteId: (String) -> Unit
 ) {
     val campsiteDatabase: List<Campsite> = appState.campsites.campsites
+    val sharedByID = campsiteDatabase.mapNotNull { it.sharedLotteryID }.distinct()
+        .associateWith { appState.campsites.sharedLotteries.find(it) }
 
     // Search for a Database
     var searchString by remember { mutableStateOf("") }
@@ -78,14 +82,19 @@ fun MainSearchScreen(
     var filters by remember { mutableStateOf(SearchFilters()) }
     // For filter pop-up screen
     var enterSettings by remember { mutableStateOf(false) }
+    // For QR code pop-up screen (dialog lives in EntrantProfileScreen.kt)
+    var enterQrCode by remember { mutableStateOf(false) }
 
     // Campsites that filter and search
     // Uses Levenshtein distance to sort, and filters it based on SearchFilter Dataclass
-    val visibleCampsites = remember(campsiteDatabase.toList(), searchString, filters) {
+    val visibleCampsites = remember(campsiteDatabase.toList(), searchString, filters, sharedByID) {
         campsiteDatabase
             .asSequence()
-            .filter { filters.matches(it) }
-            .map { it to searchScore(searchString, it.getName()) }
+            .filter {
+                val shared = sharedByID[it.sharedLotteryID]
+                filters.matches(it, shared?.opens ?: it.getStartDate(), shared?.closes ?: it.getEndDate())
+            }
+            .map { it to levenshteinDist(searchString, it.getName()) }
             .sortedBy { (_, dist) -> dist }
             .take(100)
             .map { (campsite, _) -> campsite }
@@ -102,6 +111,18 @@ fun MainSearchScreen(
                 onSave = { filters = it; enterSettings = false },
                 onClear = { filters = SearchFilters(); enterSettings = false },
                 onDismiss = { enterSettings = false }
+            )
+        }
+        // QR Code Pop-up screen: scan a campsite's QR code, then open its details
+        if (enterQrCode) {
+            QrCodeScanDialog(
+                appState = appState,
+                onCampsiteFound = { campsiteID ->
+                    enterQrCode = false
+                    onUpdateCampsiteId(campsiteID)
+                    navController.navigate("campsiteDetails")
+                },
+                onDismiss = { enterQrCode = false }
             )
         }
         // Padded area for search screen and campsites: search field + list
@@ -141,6 +162,16 @@ fun MainSearchScreen(
                         Text("⚙", fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     }
                 }
+                IconButton(onClick = { enterQrCode = true }) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .border(2.dp, Color.Black, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("QR", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
 
             // The Cards of Campsites
@@ -166,14 +197,15 @@ fun MainSearchScreen(
                     ) {
                         // Thumbnail fills the card (desaturated + black gradient), info on top at the start
                         // Turn Card into Campsite background for prettier card
-                        val thumbnail = campsiteThumbnailRes(campsite)
+                        val thumbnail = campsite.thumbnailPhoto()
                         CampsiteImageBackground(
-                            imageRes = thumbnail,
+                            image = thumbnail,
+                            defaultImage = R.drawable.campsite_thumbnail,
                             fallback = Color(0xFFB0B0B0),
                             modifier = Modifier.fillMaxSize()
                         ) {
                             CompositionLocalProvider(
-                                LocalContentColor provides if (thumbnail != null) Color.White else Color.Black
+                                LocalContentColor provides Color.White
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -182,8 +214,9 @@ fun MainSearchScreen(
                                 ) {
                                     Text(campsite.getName(), fontWeight = FontWeight.Bold, fontSize = 18.sp)
                                     Text(campsite.getLocationSummary())
-                                    Text("Start: ${formatLotteryDate(campsite.getStartDate())}")
-                                    Text("End: ${formatLotteryDate(campsite.getEndDate())}")
+                                    val shared = sharedByID[campsite.sharedLotteryID]
+                                    Text("Start: ${formatLotteryDate(shared?.opens ?: campsite.getStartDate())}")
+                                    Text("End: ${formatLotteryDate(shared?.closes ?: campsite.getEndDate())}")
                                 }
                             }
                         }
@@ -221,26 +254,6 @@ fun MainSearchScreen(
                 Text("Account", maxLines = 1)
             }
         }
-    }
-}
-
-/**
- * How well [name] matches the search box (lower = better), used to sort the campsites.
- * Plain Levenshtein against the whole name punished long names: "Banff" was closer to
- * "Zion Canyon" (9) than to "Banff National Park" (14). So:
- *  - a name that contains the search (ignoring case) scores 0
- *  - otherwise it's the Levenshtein distance to the closest same-length stretch of the name,
- *    so a typo ("Banf", "Jaspr") still ranks the right campsite first
- *  - an empty search scores 0 for everything (keeps the original order)
- */
-fun searchScore(query: String, name: String): Int {
-    val q = query.trim().lowercase()
-    if (q.isEmpty()) return 0
-    val n = name.lowercase()
-    if (n.contains(q)) return 0
-    if (n.length <= q.length) return levenshteinDist(q, n)
-    return (0..n.length - q.length).minOf { start ->
-        levenshteinDist(q, n.substring(start, start + q.length))
     }
 }
 
@@ -287,31 +300,51 @@ fun FilterSettingsDialog(
     onDismiss: () -> Unit
 ) {
     var dateText by remember { mutableStateOf(initial.fromDate?.toString() ?: "") }
+    var endDateText by remember { mutableStateOf(initial.toDate?.toString() ?: "") }
     var country by remember { mutableStateOf(initial.country) }
     var minText by remember { mutableStateOf(initial.minGuests?.toString() ?: "") }
     var maxText by remember { mutableStateOf(initial.maxGuests?.toString() ?: "") }
 
     val parsedDate = runCatching { LocalDateTime.parse(dateText) }.getOrNull()
+    val parsedEndDate = runCatching { LocalDateTime.parse(endDateText) }.getOrNull()
     val min = minText.toIntOrNull()
     val max = maxText.toIntOrNull()
 
     val dateInvalid = dateText.isNotBlank() && parsedDate == null
+    val endDateInvalid = endDateText.isNotBlank() && parsedEndDate == null
+    // End date before the start date can never match anything
+    val dateRangeInvalid = parsedDate != null && parsedEndDate != null && parsedEndDate.isBefore(parsedDate)
     val rangeInvalid = min != null && max != null && min > max
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Change Filter Settings") },
         text = {
-            Column {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Text("Start date (ISO, UTC):")
                 TextField(
                     value = dateText,
                     onValueChange = { dateText = it },
                     label = { Text("e.g. 2026-11-05T00:00") },
-                    isError = dateInvalid,
+                    isError = dateInvalid || dateRangeInvalid,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
                 )
+
+                Spacer(Modifier.height(24.dp))
+
+                Text("End date (ISO, UTC):")
+                TextField(
+                    value = endDateText,
+                    onValueChange = { endDateText = it },
+                    label = { Text("e.g. 2026-11-30T23:59") },
+                    isError = endDateInvalid || dateRangeInvalid,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
+                )
+                if (dateRangeInvalid) {
+                    Text("End date must be after the start date", fontSize = 12.sp, color = Color.Red)
+                }
 
                 Spacer(Modifier.height(24.dp))
 
@@ -354,8 +387,8 @@ fun FilterSettingsDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = !dateInvalid && !rangeInvalid,
-                onClick = { onSave(SearchFilters(parsedDate, country.trim(), min, max)) }
+                enabled = !dateInvalid && !endDateInvalid && !dateRangeInvalid && !rangeInvalid,
+                onClick = { onSave(SearchFilters(parsedDate, country.trim(), min, max, parsedEndDate)) }
             ) { Text("Save") }
         },
         dismissButton = {

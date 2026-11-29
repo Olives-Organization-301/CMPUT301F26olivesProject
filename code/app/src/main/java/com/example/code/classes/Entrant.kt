@@ -6,9 +6,15 @@ import androidx.annotation.RequiresApi
 
 /** Entrant Class represents the entrants
  * is a Subclass for user and has extra personal information.
- * @param username: A Person's nickname
- * @param name: A person's personal name
- * @param profileImage: The entrant's profile picture (blank until profile images are set up)
+ * @param username      A Person's nickname for User
+ * @param name          A person's personal name for User
+ * @param profileImage  The entrant's profile picture (blank until profile images are set up) for User
+ * @param phoneNumber   Phone Number to give out
+ * @param description   Profile Description
+ * @param name          Given Names
+ * @param dateOfBirth   Birthday
+ * @param wantsNotifications    Decide if Notifications appear in emulator or not
+ * @param profileImage  Image string for image
  */
 class Entrant(
     username: String = "",
