@@ -11,6 +11,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.firestore
 
 /** Database of Entrants, representing the Entrants' screens
@@ -271,6 +272,81 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
             onComplete(true)
         }.addOnFailureListener { error ->
             android.util.Log.e("DB", "Could not confirm reservation for $campsiteID", error)
+            onComplete(false)
+        }
+    }
+
+    /** Cancel a solo reservation using server decisions and one atomic Firestore transaction.
+     * Reading from the server avoids treating an unfinished chat snapshot as an empty booking.
+     * If the profile changed while messages were loading, the caller can retry with fresh data.
+     *
+     * Prompt: "fix the bugs of the pr after merging, and then create a pr of the fixed with
+     * appropriate documentation"
+     */
+    internal fun cancelSoloReservation(
+        entrant: Entrant,
+        campsite: com.example.code.classes.Campsite?,
+        campsiteID: String,
+        onComplete: (Boolean) -> Unit,
+    ) {
+        val entrantID = entrant.getUserID()
+        val profileRef = entrantsRef.document(entrantID)
+        val messagesRef = db.collection("messages")
+        val reservedPath = FieldPath.of("campsiteLists", RESERVED_CAMPSITES)
+        val revisionPath = FieldPath.of("reservationRevision", campsiteID)
+
+        profileRef.get(Source.SERVER).addOnSuccessListener { profile ->
+            val reserved = profile.get(reservedPath) as? List<*>
+            if (reserved?.contains(campsiteID) != true) {
+                onComplete(false)
+                return@addOnSuccessListener
+            }
+            val initialRevision = (profile.get(revisionPath) as? Number)?.toLong() ?: 0L
+            messagesRef.whereEqualTo("entrantID", entrantID)
+                .whereEqualTo("campsiteID", campsiteID)
+                .get(Source.SERVER)
+                .addOnSuccessListener { snapshot ->
+                    val messages = snapshot.documents.mapNotNull { document ->
+                        runCatching { document.toObject(ChatMessage::class.java) }
+                            .onFailure { android.util.Log.e("DB", "Could not read reservation message ${document.id}", it) }
+                            .getOrNull()
+                    }
+                    val cancellations = reservationCancellationMessages(
+                        messages, campsite, maxOf(System.currentTimeMillis(), initialRevision + 1)
+                    )
+                    if (cancellations.isEmpty()) {
+                        onComplete(false)
+                        return@addOnSuccessListener
+                    }
+                    val refs = cancellations.map { messagesRef.document() }
+                    db.runTransaction { transaction ->
+                        val current = transaction.get(profileRef)
+                        val currentReserved = current.get(reservedPath) as? List<*>
+                        val currentRevision = (current.get(revisionPath) as? Number)?.toLong() ?: 0L
+                        if (currentReserved?.contains(campsiteID) != true || currentRevision != initialRevision) {
+                            return@runTransaction false
+                        }
+                        transaction.update(profileRef,
+                            reservedPath, FieldValue.arrayRemove(campsiteID),
+                            revisionPath, cancellations.last().sentAt
+                        )
+                        cancellations.zip(refs).forEach { (message, ref) ->
+                            transaction.set(ref, message.copy(messageID = ref.id))
+                        }
+                        true
+                    }.addOnSuccessListener { saved ->
+                        if (saved) entrant.removeCampsite(RESERVED_CAMPSITES, campsiteID)
+                        onComplete(saved)
+                    }.addOnFailureListener { error ->
+                        android.util.Log.e("DB", "Could not cancel reservation for $campsiteID", error)
+                        onComplete(false)
+                    }
+                }.addOnFailureListener { error ->
+                    android.util.Log.e("DB", "Could not load reservation messages for $campsiteID", error)
+                    onComplete(false)
+                }
+        }.addOnFailureListener { error ->
+            android.util.Log.e("DB", "Could not load entrant reservation for $campsiteID", error)
             onComplete(false)
         }
     }
