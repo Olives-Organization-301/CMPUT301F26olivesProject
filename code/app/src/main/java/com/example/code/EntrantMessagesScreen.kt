@@ -71,8 +71,12 @@ import java.util.Locale
  * left, the entrant's own on the right, and a text box to reply.
  * A "You won" lottery message has a Select Dates button that opens the campsite's calendar.
  * Date: November 22, 2026
- * Prompt: Make a message board for me
- * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd (All of it, the functions as well)
+ * Prompt: "Make a message board for me"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ *
+ *  @param navController control screen switching
+ *  @param appState app state
+ *  @param initialCampsiteID which campsite Entrant is talking to
  */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
@@ -147,7 +151,16 @@ fun EntrantMessagesScreen(
     }
 }
 
-/** One row in the conversation list. [latest] is null if nobody has messaged yet. */
+/** One row in the conversation list. [latest] is null if nobody has messaged yet.
+ * Date: November 22, 2026
+ * Prompt: "Make a message board for me"
+ * Model: Opus 5.5
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ *
+ * @param campsiteID Campsite
+ * @param campsiteName campsite name
+ * @param latest
+ */
 private data class ConversationSummary(
     val campsiteID: String,
     val campsiteName: String,

@@ -217,6 +217,7 @@ class CampsiteLifecycleTest {
         }
     }
 
+    // US 01.13.01, 01.13.02: Reviews and ratings come together
     @Test
     fun postedReviewAndReplyAppearAfterReopeningReviews() {
         val database = mockk<DatabaseCampsites>()

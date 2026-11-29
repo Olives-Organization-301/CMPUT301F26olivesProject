@@ -43,7 +43,15 @@ const val LOTTERY_LOST = "lottery_lost"
 const val RESERVATION_CONFIRMED = "reservation_confirmed"
 const val RESERVATION_DECLINED = "reservation_declined"
 
-/** One result message per won location, or one loss when none were won. */
+/** One result message per won location, or one loss when none were won.
+ * @param campsite send notifications to campsite
+ * @param now log in current time
+ *
+ * Used Opus 5.5 to implement notifications
+ * Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
+ * Prompt: "Can you implement lottery notifications?"
+ * Date: Nov 22, 2026
+ */
 internal fun lotteryResultMessages(campsite: Campsite, now: Long): List<ChatMessage> =
     campsite.getWaitingList().distinct().flatMap { entrantID ->
         val locations = campsite.getLocationsWon(entrantID)
@@ -66,6 +74,12 @@ internal fun Campsite.isReadyToDraw(now: java.time.LocalDateTime): Boolean =
 /**
  * Listing dates have no offset. Use Alberta's UTC−06:00 from November 2026 even on
  * devices whose time zone database still switches Edmonton back to UTC−07:00.
+ * @param now today's date
+ *
+ * Used Opus 5.5 to implement notifications
+ * Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
+ * Prompt: "Can you implement lottery notifications?"
+ * Date: Nov 22, 2026
  */
 @RequiresApi(Build.VERSION_CODES.O)
 internal fun lotteryNow(now: Instant = Instant.now()): LocalDateTime {
@@ -92,7 +106,13 @@ internal enum class WaitlistJoinResult { JOINED, FULL, NOT_OPEN, CLOSED, FAILED 
  * US 02.04.03. Registration includes its opening instant and excludes its closing instant.
  * Both listing types use this check for the entry UI and the join transaction.
  * See [SharedLotteryRepository] for the original Codex prompts.
+ *
+ * @param start start date
+ * @param end end date
+ * @param drawn boolean if drawn
+ * @param now today's date
  */
+@RequiresApi(Build.VERSION_CODES.O)
 internal fun registrationGate(
     start: LocalDateTime?,
     end: LocalDateTime?,
@@ -104,9 +124,31 @@ internal fun registrationGate(
     else -> WaitlistJoinResult.JOINED
 }
 
+/**
+ * Joining / leaving the waitlist. Unlike [registrationGate], this is allowed BEFORE the lottery
+ * opens: that's what the Waiting List is for (the campsite moves to Active Campsites once the
+ * lottery starts, see moveToActiveLotteryIfStarted). Still closed once the end date passes or
+ * the lottery is drawn. Keep using [registrationGate] for "has the lottery started?" checks.
+ *
+ * @param start start date
+ * @param end end date
+ * @param drawn boolean if drawn
+ * @param now today's date
+ *
+ *
+ */
+@RequiresApi(Build.VERSION_CODES.O)
+internal fun waitlistGate(
+    start: LocalDateTime?,
+    end: LocalDateTime?,
+    drawn: Boolean,
+    now: LocalDateTime,
+): WaitlistJoinResult = registrationGate(start, end, drawn, now)
+    .let { if (it == WaitlistJoinResult.NOT_OPEN) WaitlistJoinResult.JOINED else it }
+
 @RequiresApi(Build.VERSION_CODES.O)
 internal fun Campsite.waitlistJoinResult(entrantID: String, now: LocalDateTime): WaitlistJoinResult =
-    waitlistAdmission(registrationGate(getStartDate(), getEndDate(), isLotteryDrawn(), now),
+    waitlistAdmission(waitlistGate(getStartDate(), getEndDate(), isLotteryDrawn(), now),
         getWaitingList(), waitlistCapacity, entrantID)
 
 internal fun waitlistAdmission(
@@ -130,25 +172,48 @@ internal fun Campsite.canEditLottery(start: LocalDateTime, end: LocalDateTime, c
 
 // ---------------------------------------------------------------------------------------------
 // Confirming / declining a won location (the two buttons in ReserveDatesDialog)
-// TODO: finish citation, Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
 // ---------------------------------------------------------------------------------------------
 
 /** The entrant's latest decision for [locationIndex] in one conversation:
- *  RESERVATION_CONFIRMED, RESERVATION_DECLINED, or null if they haven't decided yet */
+ *  RESERVATION_CONFIRMED, RESERVATION_DECLINED, or null if they haven't decided yet
+ *
+ * Used Opus 5.5 to implement notifications
+ * Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
+ * Prompt: "Can you implement reservation notifications?"
+ * Date: Nov 22, 2026
+ */
 fun reservationStatus(messages: List<ChatMessage>, locationIndex: Int): String? =
     latestReservation(messages, locationIndex)?.type
 
-/** Display name of a campsite location: "Country, Province, City", or "location N" if it has none */
+/** Display name of a campsite location: "Country, Province, City", or "location N" if it has none
+ *
+ * Used Opus 5.5 to implement notifications
+ * Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
+ * Prompt: "Can you implement lottery notifications?"
+ * Date: Nov 22, 2026
+ */
 fun locationName(campsite: Campsite, locationIndex: Int): String =
     campsite.getCoordinates().getOrNull(locationIndex)?.getLocationText()?.ifBlank { null }
         ?: "location ${locationIndex + 1}"
 
+/** Find latest reservation for message
+ * Used Opus 5.5 to implement notifications
+ * Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
+ * Prompt: "Can you implement lottery notifications?"
+ * Date: Nov 22, 2026
+ */
 internal fun latestReservation(messages: List<ChatMessage>, locationIndex: Int): ChatMessage? =
     messages.filter {
         it.locationIndex == locationIndex &&
             (it.type == RESERVATION_CONFIRMED || it.type == RESERVATION_DECLINED)
     }.maxByOrNull { it.sentAt }
 
+/**
+ * Used Opus 5.5 to implement notifications
+ * Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
+ * Prompt: "Can you implement lottery notifications?"
+ * Date: Nov 22, 2026
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 internal fun ChatMessage.reservationDates(): List<LocalDate> =
     stayDates.mapNotNull { date ->
@@ -166,7 +231,12 @@ internal fun reservationHasEnded(messages: List<ChatMessage>, today: LocalDate):
     }
 }
 
-/** Reconciles expired stays while the entrant is signed in, including after a relaunch. */
+/** Reconciles expired stays while the entrant is signed in, including after a relaunch.
+ * Used Opus 5.5 to implement notifications
+ * Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
+ * Prompt: "Can you implement lottery notifications?"
+ * Date: Nov 22, 2026
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
 internal fun ReservationHistoryEffect(appState: AppState) {
@@ -191,6 +261,13 @@ internal fun ReservationHistoryEffect(appState: AppState) {
     }
 }
 
+
+/**
+ * Used Opus 5.5 to implement notifications
+ * Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
+ * Prompt: "Can you implement lottery notifications?"
+ * Date: Nov 22, 2026
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 fun confirmReservation(
     appState: AppState,
@@ -214,7 +291,12 @@ fun confirmReservation(
  *  Dates button. Then fixes the entrant's lists:
  *  - another location here is confirmed -> stays in Reserved Campsites
  *  - other locations are still undecided -> stays in (or goes back to) Active Campsites
- *  - nothing left to reserve -> removed from their lists */
+ *  - nothing left to reserve -> removed from their lists
+ * Used Opus 5.5 to implement notifications
+ * Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
+ * Prompt: "Can you implement lottery notifications?"
+ * Date: Nov 22, 2026
+ */
 fun declineReservation(
     appState: AppState,
     campsite: Campsite,
@@ -260,8 +342,44 @@ fun declineReservation(
     }
 }
 
+/**
+ * A Quick function that
+ * Used Opus 5.5 to implement notifications
+ * Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
+ * Prompt: "Can you implement lottery notifications?"
+ * Date: Nov 22, 2026
+ */
 // An automated message from [campsite] to [entrantID]
 // Make a ChatMessage Object
+/** Leaving a reserved campsite (✕ on Reserved Campsites in the Reservations list).
+ *  Sends a "You cancelled..." RESERVATION_DECLINED message for each location the entrant has
+ *  confirmed, like SharedLotteryRepository.cancel does for shared lotteries. Because it's the
+ *  latest decision for that location:
+ *  - the owner's views show it as cancelled and the booked nights free up
+ *  - the entrant gets a phone notification through LotteryNotificationEffect
+ *  [campsite] is only used for the location's name, so it can still be loading (null). */
+fun cancelReservation(appState: AppState, campsite: Campsite?, campsiteID: String, entrantID: String) {
+    val messages = appState.chat.conversation(campsiteID, entrantID)
+    messages.map { it.locationIndex }
+        .filter { it >= 0 }
+        .distinct()
+        .mapNotNull { latestReservation(messages, it) }
+        .filter { it.type == RESERVATION_CONFIRMED }
+        .forEach { confirmed ->
+            val location = campsite?.let { locationName(it, confirmed.locationIndex) }
+                ?: "location ${confirmed.locationIndex + 1}"
+            appState.chat.addMessage(confirmed.copy(
+                messageID = "",   // addMessage gives it a new ID
+                type = RESERVATION_DECLINED,
+                text = "You cancelled your reservation for ${confirmed.campsiteName} in $location",
+                stayDates = emptyList(),
+                rulesAcknowledged = false,
+                // Must be the newest decision for this location, even if the clock is behind
+                sentAt = maxOf(System.currentTimeMillis(), confirmed.sentAt + 1)
+            ))
+        }
+}
+
 private fun lotteryMessage(
     campsite: Campsite,
     entrantID: String,
@@ -288,8 +406,8 @@ private fun lotteryMessage(
 // Lottery result notifications
 // ---------------------------------------------------------------------------------------------
 /* Shows a phone notification when the logged-in entrant receives a lottery result
- * (the automated LOTTERY_WON / LOTTERY_LOST messages sent above), or declines a reservation
- * (RESERVATION_DECLINED).
+ * (the automated LOTTERY_WON / LOTTERY_LOST messages sent above), or confirms / declines a
+ * reservation (RESERVATION_CONFIRMED / RESERVATION_DECLINED).
  *
  * DatabaseChat already listens to the "messages" collection in real time, so this watches that
  * list. A result for the current entrant that hasn't been handled yet becomes a notification,
@@ -301,16 +419,30 @@ private fun lotteryMessage(
  * (see requestNotificationPermission).
  *
  * Limitation: only works while the app is running (open or in recent apps). Notifying a closed
- * app needs Firebase Cloud Messaging plus a server.
- * TODO: Cite Properly https://claude.ai/share/9c41f27c-83b1-4829-a2cc-41cecd741c16
+ * app needs Firebase Cloud Messaging plus a server
  */
 
+/**
+ * Const variables that handle lottery results, entrant notification preferences
+ * and whether they already got their notification
+ * Prompt: "How do I deal with sending notifications to the phone emulator?"
+ * Model: Opus 5.5
+ * Conversation: https://claude.ai/share/9c41f27c-83b1-4829-a2cc-41cecd741c16
+ * Date: Nov 23, 2026
+ */
 private const val CHANNEL_ID = "lottery_results"
 private const val PREFS = "lottery_notifications"
 private const val KEY_HANDLED = "handled_message_ids"
 
 /** Put once at the top of the app (MainActivity). Re-checks for new lottery results whenever
- *  someone logs in/out or the messages change. */
+ *  someone logs in/out or the messages change.
+ * Prompt: "How do I deal with sending notifications to the phone emulator?"
+ * Model: Opus 5.5
+ * Conversation: https://claude.ai/share/9c41f27c-83b1-4829-a2cc-41cecd741c16
+ * Date: Nov 23, 2026
+ *
+ * @param appState make lottery channel for ap state
+ */
 @Composable
 fun LotteryNotificationEffect(appState: AppState) {
     val context = LocalContext.current.applicationContext
@@ -323,7 +455,15 @@ fun LotteryNotificationEffect(appState: AppState) {
 }
 
 /** Posts a notification for each lottery result the logged-in entrant hasn't been told about.
- *  Also call this right after notifications get turned on, so waiting results show up. */
+ *  Also call this right after notifications get turned on, so waiting results show up.
+ * Prompt: "How do I deal with sending notifications to the phone emulator?"
+ * Model: Opus 5.5
+ * Conversation: https://claude.ai/share/9c41f27c-83b1-4829-a2cc-41cecd741c16
+ * Date: Nov 23, 2026
+ *
+ * @param context phone context handles notifications
+ * @param appState find entrants
+ */
 fun notifyLotteryResults(context: Context, appState: AppState) {
     val userID = appState.userID ?: return
     if (appState.role != "entrant" || lotteryResultsFor(appState).isEmpty()) return
@@ -349,17 +489,31 @@ fun notifyLotteryResults(context: Context, appState: AppState) {
     }
 }
 
-/** Lottery results addressed to the logged-in entrant (empty if no entrant is logged in) */
+/** Lottery results addressed to the logged-in entrant (empty if no entrant is logged in)
+ * Prompt: "How do I deal with sending notifications to the phone emulator?"
+ * Model: Opus 5.5
+ * Conversation: https://claude.ai/share/9c41f27c-83b1-4829-a2cc-41cecd741c16
+ * Date: Nov 23, 2026
+ *
+ * @param appState formulate lottery results to app state
+ */
 private fun lotteryResultsFor(appState: AppState): List<ChatMessage> {
     val userID = appState.userID ?: return emptyList()
     if (appState.role != "entrant") return emptyList()
     return appState.chat.messages.filter {
         it.automated && it.entrantID == userID &&
-            (it.type == LOTTERY_WON || it.type == LOTTERY_LOST || it.type == RESERVATION_DECLINED)
+            (it.type == LOTTERY_WON || it.type == LOTTERY_LOST ||
+                it.type == RESERVATION_CONFIRMED || it.type == RESERVATION_DECLINED)
     }
 }
 
-/** True if the phone lets this app show notifications */
+/** True if the phone lets this app show notifications
+ * Prompt: "How do I deal with sending notifications to the phone emulator?"
+ * Model: Opus 5.5
+ * Conversation: https://claude.ai/share/9c41f27c-83b1-4829-a2cc-41cecd741c16
+ * Date: Nov 23, 2026
+ * @param context App Context
+ */
 fun hasNotificationPermission(context: Context): Boolean {
     // Check if they have notifications
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -371,9 +525,15 @@ fun hasNotificationPermission(context: Context): Boolean {
 }
 
 /** Asks the phone to allow notifications. Called from the profile settings only.
+ * Prompt: "How do I deal with sending notifications to the phone emulator?"
+ * Model: Opus 5.5
+ * Conversation: https://claude.ai/share/9c41f27c-83b1-4829-a2cc-41cecd741c16
+ * Date: Nov 23, 2026
  *  Android 13+: shows the system "Allow notifications?" prompt through [launcher].
  *  Older Android (or the prompt was already declined): opens this app's notification settings.
+ *  @param Contexr App context
  *  @param launcher from rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission())
+ *  @param alreadyAsked ask user again
  */
 fun requestNotificationPermission(
     context: Context,
@@ -397,7 +557,13 @@ fun requestNotificationPermission(
     }
 }
 
-/** Notification channel for lottery results (required on Android 8+; safe to call repeatedly) */
+/** Notification channel for lottery results (required on Android 8+; safe to call repeatedly)
+ * Prompt: "How do I deal with sending notifications to the phone emulator?"
+ * Model: Opus 5.5
+ * Conversation: https://claude.ai/share/9c41f27c-83b1-4829-a2cc-41cecd741c16
+ * Date: Nov 23, 2026
+ * @param context Global app Context
+ */
 private fun createLotteryChannel(context: Context) {
     // Create a channel to handle which lottery channels you have gotten or not
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -410,12 +576,20 @@ private fun createLotteryChannel(context: Context) {
 }
 
 /** Shows one lottery result. Tapping it opens the app.
- *  Only called after hasNotificationPermission() passes, hence the lint suppression. */
+ *  Only called after hasNotificationPermission() passes, hence the lint suppression.
+ *  @param context global app context
+ *  @param message message contents
+ * Prompt: "How do I deal with sending notifications to the phone emulator?"
+ * Model: Opus 5.5
+ * Conversation: https://claude.ai/share/9c41f27c-83b1-4829-a2cc-41cecd741c16
+ * Date: Nov 23, 2026
+ */
 @SuppressLint("MissingPermission") // Suppress notifications if you've opted out
 private fun showLotteryNotification(context: Context, message: ChatMessage) {
     // Message to send in phone emulator notification
     val title = when (message.type) {
         LOTTERY_WON -> "You won the lottery for ${message.campsiteName}!"
+        RESERVATION_CONFIRMED -> "Reservation confirmed for ${message.campsiteName}"
         RESERVATION_DECLINED -> "Reservation declined for ${message.campsiteName}"
         else -> "Lottery results for ${message.campsiteName}"
     }

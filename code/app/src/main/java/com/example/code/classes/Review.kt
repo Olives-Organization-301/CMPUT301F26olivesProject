@@ -25,6 +25,9 @@ class Review(
     var upvotedEntrants = mutableListOf<String>()
     var downvotedEntrants = mutableListOf<String>()
 
+    /**
+     * Calculates difference in order to garner total reaction
+     */
     fun calculateTotalUpvote(): Int {
         return upvotedEntrants.size - downvotedEntrants.size
     }

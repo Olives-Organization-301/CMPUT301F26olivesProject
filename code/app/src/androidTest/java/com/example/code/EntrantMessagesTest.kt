@@ -60,11 +60,16 @@ import java.time.LocalDateTime
  * Every test also checks the phone's real notifications (NotificationManager.activeNotifications):
  * e_1 should get one notification per lottery result: 6 in total
  * (c_1 lost, c_2 won x2, c_3 won, c_4 won, c_5 lost), and none for ordinary chat messages.
- * Declining a reservation adds one more ("Reservation declined for ..."); confirming adds none.
+ * Declining a reservation adds one more ("Reservation declined for ..."), and so does
+ * confirming one ("Reservation confirmed for ...").
  *
  * The reservation tests start on EntrantReservationsListScreen (Active Campsites), go to
  * Messages to confirm/decline, then come back to check the lists.
- * https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ *
+ * All tests were made with Claude Opus 5.5
+ * Date: Nov 24 2026
+ * Prompt: "Can you test messages?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
  */
 @RunWith(AndroidJUnit4::class)
 class EntrantMessagesTest {
@@ -304,7 +309,11 @@ class EntrantMessagesTest {
 
     // ---------------------------------------------------------------------------------------
     // Reservation helpers (confirm / decline)
-    // TODO: cite properly (the decline/confirm reservations) https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
+    // Mock Objects and tests were made with claude
+    // Prompt: "Can you check if the notifications and reservations were sent and make sure
+    // they're working? with the list?
+    // Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
+    // Model: Opus 5.5
     // ---------------------------------------------------------------------------------------
     private lateinit var nav: NavHostController
 
@@ -378,6 +387,16 @@ class EntrantMessagesTest {
         composeTestRule.waitUntil(timeoutMillis = 5_000) { declinedNotifications(site).size >= count }
         assertEquals(count, declinedNotifications(site).size)
         assertTrue(declinedNotifications(site).all { it.text == declinedText(site) })
+    }
+
+    private fun confirmedNotifications(site: Campsite) =
+        postedNotifications().filter { it.title == "Reservation confirmed for ${site.getName()}" }
+
+    // Confirming a reservation notifies the entrant too (like declining), with the chat message as its text
+    private fun waitForConfirmedNotifications(site: Campsite, location: Int, count: Int) {
+        composeTestRule.waitUntil(timeoutMillis = 5_000) { confirmedNotifications(site).size >= count }
+        assertEquals(count, confirmedNotifications(site).size)
+        assertTrue(confirmedNotifications(site).all { it.text == reservedText(location, site) })
     }
 
     private fun inList(entrant: Entrant, list: String, site: Campsite) =
@@ -634,7 +653,10 @@ class EntrantMessagesTest {
         assertEquals(totalResults, postedNotifications().size)
     }
 
-    // TODO: cite properly (the decline/confirm reservations) https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
+    // Prompt: "Can you check if the notifications and reservations were sent and make sure
+    // they're working? with the list?
+    // Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
+    // Model: Opus 5.5
     // Start in ReservationList, check if items at active lottery
     // Then go to message, decline reservation
     // Check that campsite's not there
@@ -690,7 +712,6 @@ class EntrantMessagesTest {
     // Check that campsite is STILL there
     // Go back to message, decline 2nd reservation (No more reservations to decline)
     // Check that campsite's not there
-    // TODO: Edit ReservationList to go to message from there (Not now)
     // US 01.04.02
     @Test
     fun declineMultipleReservations() {
@@ -739,7 +760,6 @@ class EntrantMessagesTest {
     // Start in ReservationList, check if items at active lottery
     // Then go to message, select dates for one campsite
     // only 1 campsite, check to see if it's in reservation list
-    // TODO: edit ReservationList so reservation dates are when you click an info icon (Not now)
     // US 01.05.02, 01.05.01
     @Test
     fun confirmReservation() {
@@ -777,8 +797,9 @@ class EntrantMessagesTest {
                     it.campsiteID == "c_4" && it.entrantID == user
             })
         }
-        // Confirming doesn't send a phone notification
-        assertEquals(totalResults, postedNotifications().size)
+        // Confirming sends one phone notification; re-confirming the same dates doesn't add another
+        waitForConfirmedNotifications(c4, 1, 1)
+        assertEquals(totalResults + 1, postedNotifications().size)
 
         // Moved from the active lottery into Reserved Campsites
         assertTrue(inList(entrant, RESERVED_CAMPSITES, c4))
@@ -831,8 +852,9 @@ class EntrantMessagesTest {
         composeTestRule.onNodeWithText(reservedText(2, c2)).assertIsDisplayed()
         composeTestRule.onNodeWithText("Reservation Declined").assertIsNotEnabled()
         composeTestRule.onNodeWithText("Change Dates").assertIsEnabled()
-        // Only the decline made a notification
-        assertEquals(totalResults + 1, postedNotifications().size)
+        // The decline and the confirmation each made a notification
+        waitForConfirmedNotifications(c2, 2, 1)
+        assertEquals(totalResults + 2, postedNotifications().size)
 
         // Moved into Reserved Campsites
         assertTrue(inList(entrant, RESERVED_CAMPSITES, c2))

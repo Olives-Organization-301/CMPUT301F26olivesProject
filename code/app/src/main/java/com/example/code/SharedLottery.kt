@@ -38,8 +38,11 @@ internal data class SharedLottery(
 
     fun gate(now: LocalDateTime) = registrationGate(opens, closes, drawn, now)
 
+    /** Joining / leaving: also allowed before the lottery opens (waiting list), see [waitlistGate] */
+    fun entryGate(now: LocalDateTime) = waitlistGate(opens, closes, drawn, now)
+
     fun admission(entrantID: String, now: LocalDateTime) =
-        waitlistAdmission(gate(now), entrants, capacity, entrantID)
+        waitlistAdmission(entryGate(now), entrants, capacity, entrantID)
 
     fun bookedDates(campsiteID: String, location: Int): Set<String> = bookings.values
         .filter { it.campsiteID == campsiteID && it.location == location && it.status == RESERVATION_CONFIRMED }
@@ -154,12 +157,14 @@ internal class SharedLotteryRepository(private val db: FirebaseFirestore) {
         return db.runTransaction { tx ->
             val lottery = parse(tx.get(ref)) ?: return@runTransaction WaitlistJoinResult.FAILED
             val now = lotteryNow()
-            val result = if (join) lottery.admission(entrantID, now) else lottery.gate(now)
+            val result = if (join) lottery.admission(entrantID, now) else lottery.entryGate(now)
             if (result != WaitlistJoinResult.JOINED) return@runTransaction result
             val entrant = entrants.document(entrantID)
             if (join) {
+                // Before the lottery opens it's a waiting list; it moves to Active Campsites once it opens
+                val list = if (lottery.gate(now) == WaitlistJoinResult.NOT_OPEN) WAITING_LIST else ACTIVE_CAMPSITES
                 tx.update(ref, "waitingList", FieldValue.arrayUnion(entrantID))
-                tx.update(entrant, FieldPath.of("campsiteLists", ACTIVE_CAMPSITES), FieldValue.arrayUnion(lottery.anchorID))
+                tx.update(entrant, FieldPath.of("campsiteLists", list), FieldValue.arrayUnion(lottery.anchorID))
             } else {
                 tx.update(ref, "waitingList", FieldValue.arrayRemove(entrantID))
                 tx.update(entrant,
