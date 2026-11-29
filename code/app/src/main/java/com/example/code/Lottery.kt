@@ -342,41 +342,35 @@ fun declineReservation(
     }
 }
 
-/**
- * A Quick function that
- * Used Opus 5.5 to implement notifications
- * Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
- * Prompt: "Can you implement lottery notifications?"
- * Date: Nov 22, 2026
+/** Build a cancellation for each location whose latest saved decision is confirmed.
+ * The caller supplies messages read from Firestore's server, then commits these messages and
+ * the entrant's Reserved Campsites update in one transaction. [campsite] is optional because
+ * the location name can fall back to the confirmed message while the listing is loading.
  */
-// An automated message from [campsite] to [entrantID]
-// Make a ChatMessage Object
-/** Leaving a reserved campsite (✕ on Reserved Campsites in the Reservations list).
- *  Sends a "You cancelled..." RESERVATION_DECLINED message for each location the entrant has
- *  confirmed, like SharedLotteryRepository.cancel does for shared lotteries. Because it's the
- *  latest decision for that location:
- *  - the owner's views show it as cancelled and the booked nights free up
- *  - the entrant gets a phone notification through LotteryNotificationEffect
- *  [campsite] is only used for the location's name, so it can still be loading (null). */
-fun cancelReservation(appState: AppState, campsite: Campsite?, campsiteID: String, entrantID: String) {
-    val messages = appState.chat.conversation(campsiteID, entrantID)
-    messages.map { it.locationIndex }
+internal fun reservationCancellationMessages(
+    messages: List<ChatMessage>,
+    campsite: Campsite?,
+    now: Long = System.currentTimeMillis(),
+): List<ChatMessage> {
+    val firstSentAt = maxOf(now, (messages.maxOfOrNull { it.sentAt } ?: 0L) + 1)
+    return messages.map { it.locationIndex }
         .filter { it >= 0 }
         .distinct()
         .mapNotNull { latestReservation(messages, it) }
         .filter { it.type == RESERVATION_CONFIRMED }
-        .forEach { confirmed ->
+        .mapIndexed { index, confirmed ->
             val location = campsite?.let { locationName(it, confirmed.locationIndex) }
                 ?: "location ${confirmed.locationIndex + 1}"
-            appState.chat.addMessage(confirmed.copy(
-                messageID = "",   // addMessage gives it a new ID
+            confirmed.copy(
+                messageID = "", // The transaction supplies the Firestore document ID.
                 type = RESERVATION_DECLINED,
                 text = "You cancelled your reservation for ${confirmed.campsiteName} in $location",
+                automated = true,
+                fromOwner = true,
                 stayDates = emptyList(),
                 rulesAcknowledged = false,
-                // Must be the newest decision for this location, even if the clock is behind
-                sentAt = maxOf(System.currentTimeMillis(), confirmed.sentAt + 1)
-            ))
+                sentAt = firstSentAt + index
+            )
         }
 }
 

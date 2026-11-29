@@ -1,6 +1,7 @@
 package com.example.code
 
 import android.os.Build
+import android.widget.Toast
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -58,6 +59,7 @@ import java.util.Locale
 import java.time.LocalDate
 import java.time.LocalDateTime
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalContext
 
 
 /**
@@ -79,6 +81,7 @@ fun ReservationsListScreen(
     navController: NavController,
     appState: AppState
 ) {
+    val context = LocalContext.current
 
     val entrant by produceState<Entrant?>(
         initialValue = null,
@@ -111,6 +114,7 @@ fun ReservationsListScreen(
     }
 
     val campsiteCache = remember { mutableStateMapOf<String, Campsite>() }
+    var cancellingCampsiteID by remember { mutableStateOf<String?>(null) }
 
     // Campsite whose Info popup is open (null = closed)
     var infoCampsiteID by remember { mutableStateOf<String?>(null) }
@@ -216,7 +220,8 @@ fun ReservationsListScreen(
                         navController.navigate("entrantMessages/$campsite")
                     },
                     onInfo = { infoCampsiteID = campsite },
-                    onRemove = {
+                    onRemove = onRemove@{
+                        if (cancellingCampsiteID == campsite) return@onRemove
                         val list = selectedList
                         val removeFromProfile = {
                             entrant?.let { appState.entrants.removeEntrantCampsite(it, list, campsite) }
@@ -232,9 +237,15 @@ fun ReservationsListScreen(
                                 }
                             }
                         } else if (list == RESERVED_CAMPSITES && userID != null) {
-                            // Cancel the booking (message + notification), then take it off the list
-                            cancelReservation(appState, campsiteCache[campsite], campsite, userID)
-                            removeFromProfile()
+                            // Remove the card only after the cancellation messages and profile
+                            // update have committed together. A failed or still-loading chat stays reserved.
+                            val currentEntrant = entrant ?: return@onRemove
+                            cancellingCampsiteID = campsite
+                            appState.entrants.cancelSoloReservation(currentEntrant, campsiteCache[campsite], campsite) { saved ->
+                                cancellingCampsiteID = null
+                                if (saved) displayedCampsites.remove(campsite)
+                                else Toast.makeText(context, "Could not cancel reservation. Try again.", Toast.LENGTH_LONG).show()
+                            }
                         } else if ((list == WAITING_LIST || list == ACTIVE_CAMPSITES) && userID != null) {
                             appState.campsites.removeFromWaitingList(campsite, userID) { removed ->
                                 if (removed) {
