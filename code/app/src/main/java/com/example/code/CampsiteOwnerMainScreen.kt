@@ -1,3 +1,30 @@
+/**
+ * Campsite owner screens and workflows.
+ *
+ * [CampsiteOwnerLoginScreen]    Owner sign-up and login. Supports US 02.01.01.
+ * [CampsiteOwnerMainScreen]     Owner campsite dashboard and management actions:
+ *                               US 02.01.02–02.01.04, US 02.02.01, US 02.03.01,
+ *                               US 02.04.01–02.04.08, US 02.05.01, US 02.06.01,
+ *                               US 02.07.01–02.07.03, US 02.08.01, US 02.09.01,
+ *                               US 02.10.01–02.10.02, and US 02.12.01.
+ * [AddEditCampsite]             Register a campsite and create or update its details:
+ *                               name, location, amenities, occupancy, map coordinates,
+ *                               optional image, tags, and rules. Supports US 02.01.01–02.01.03.
+ * [LotteryDialog]               Configure individual and shared lottery listings, periods,
+ *                               participating campsites, winner count, and optional waitlist
+ *                               capacity. Supports US 02.04.01–02.04.08.
+ * [NotificationDialog]          Send messages to lottery waitlist entrants and view sent
+ *                               notifications. Supports US 02.10.01–02.10.02.
+ * [CampsiteOwnerProfileScreen]  View and manage campsite owner profile details.
+ * [EditCampsiteOwnerProfileDialog] Edit owner contact information and profile image.
+ * [QRCodeImage]                 Display the unique campsite QR code. Supports US 02.02.01.
+ *
+ * Reservation actions on the dashboard support viewing currently booked dates
+ * (US 02.06.01), active, past, and cancelled reservations (US 02.07.01–02.07.03),
+ * rejecting a reservation (US 02.08.01), and messaging a reserving user (US 02.12.01).
+ * Lottery waitlist tools support viewing entrants (US 02.09.01) and automatic winner
+ * selection after registration closes (US 02.05.01).
+ */
 package com.example.code
 
 import android.app.DatePickerDialog
@@ -68,6 +95,7 @@ import androidx.navigation.NavController
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -131,6 +159,22 @@ private val OwnerDarkColors = OwnerThemeColors(
     secondaryText = Color(0xFF1A1A1A)
 )
 
+/**
+ * Campsite owner dashboard for managing owned campsites, lottery listings, reservations,
+ * entrant notifications, and campsite QR codes.
+ *
+ * Supports US 02.01.03 (update details), US 02.01.04 (view details), US 02.02.01 (QR code),
+ * US 02.03.01 (view owned campsites), US 02.04.01–02.04.08 (create and update individual
+ * or shared lottery listings, registration and booking periods, winner count, and waitlist
+ * capacity), US 02.05.01 (draw winners after registration closes), US 02.06.01 (view booked
+ * dates), US 02.07.01–02.07.03 (active, past, and cancelled reservations), US 02.08.01
+ * (reject reservations), US 02.09.01 (view waitlist entrants), US 02.10.01–02.10.02
+ * (send and review notifications), and US 02.12.01 (message a reserving user).
+ *
+ * @param navController Navigation controller used to open related owner screens.
+ * @param appState Shared application state containing the signed-in owner and repositories.
+ * @param darkTheme Whether the dashboard uses its dark color palette.
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
 fun CampsiteOwnerMainScreen(
@@ -870,6 +914,10 @@ private fun OwnerReservationListDialog(
  *  Prompt: "US 02.01.02 As a campsite owner, I want to provide campsite details including
  *  name, location, description (amenities), maximum occupancy, map location, optional image, and tags."
  *  Implemented with Android Studio AI Agent.
+ *
+ * Dialog for creating a campsite or editing its owner-provided details.
+ * Supports US 02.01.01 (register a campsite) and US 02.01.02–02.01.03 (provide and update
+ * its name, location, amenities, occupancy, map coordinates, optional image, tags, and rules).
  */
 @Composable
 fun AddEditCampsite(
@@ -1377,17 +1425,29 @@ private fun pickDate(context: Context, minDateMillis: Long?, onSelected: (Long) 
     dialog.show()
 }
 
+
+// Following function implemented using claude
+// link: https://claude.ai/share/d8be7657-48d6-449a-b318-31bc2c5f345d
+/* Prompt:
+The notification dialog in campsite owner main screen doesnt work as intended, its supposed to make a new chat message object to every entrant in the waitlist, like whats done in entrant messages screen
+how do i fix this
+* */
+/**
+ * Dialog for composing and sending a message to entrants on a campsite waitlist.
+ * Supports US 02.10.01 (send notifications to waitlist entrants).
+ */
 @Composable
 fun NotificationDialog(
     campsite: Campsite,
     onDismiss: () -> Unit,
     ownerName: String,
     appState: AppState
-){
+) {
+    val context = LocalContext.current
     var alertTitle by remember { mutableStateOf("") }
     var alertBody by remember { mutableStateOf("") }
     var showSentAlerts by remember { mutableStateOf(false) }
-    var sentAlerts by remember { mutableStateOf<List<Alert>>(emptyList()) }
+    val format = remember { SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()) }
 
     fun CreateAlert(campsite: Campsite, owner: String, title: String, body: String){
         for(entrantID in campsite.getWaitingList()){
@@ -1395,6 +1455,7 @@ fun NotificationDialog(
             val newAlert = Alert(alertID.toString(), title, body, entrantID, owner)
             appState.alerts.addAlert(newAlert)
         }
+        return entrantIDs.size
     }
 
     AlertDialog(
@@ -1405,14 +1466,13 @@ fun NotificationDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(onClick = {
-                    appState.alerts.fetchSentBy(ownerName) { sentAlerts = it }
-                    showSentAlerts = true
-                }) { Text("View sent notifications") }
+                OutlinedButton(onClick = { showSentAlerts = true }) {
+                    Text("View sent notifications")
+                }
                 OutlinedTextField(
                     value = alertTitle,
                     onValueChange = { alertTitle = it },
-                    label = { Text("Title") },
+                    label = { Text("Title (optional)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1426,11 +1486,17 @@ fun NotificationDialog(
         },
         confirmButton = {
             Button(
+                enabled = alertBody.isNotBlank(),
                 onClick = {
-                    CreateAlert(campsite, ownerName, alertTitle, alertBody)
-                    alertTitle = ""
-                    alertBody = ""
-                    onDismiss()
+                    val count = sendToWaitlist(alertTitle, alertBody)
+                    if (count == 0) {
+                        Toast.makeText(context, "No entrants on the waitlist", Toast.LENGTH_LONG).show()
+                    } else {
+                        Toast.makeText(context, "Sent to $count entrant(s)", Toast.LENGTH_SHORT).show()
+                        alertTitle = ""
+                        alertBody = ""
+                        onDismiss()
+                    }
                 }
             ) {
                 Text("Send Alert")
@@ -1444,17 +1510,45 @@ fun NotificationDialog(
     )
 
     if (showSentAlerts) {
+        // Group the per-entrant copies back into one row per send
+        val entrantNames = appState.entrants.entrants.associate {
+            it.getUserID() to it.name.ifBlank { it.username }
+        }
+        val sent = appState.chat.messages
+            .filter {
+                it.campsiteID == campsite.campsiteID &&
+                        it.ownerID == appState.userID &&
+                        it.fromOwner && !it.automated
+            }
+            .groupBy { it.sentAt to it.text }
+            .map { (key, group) -> Triple(key.first, key.second, group.map { it.entrantID }) }
+            .sortedByDescending { it.first }
+
         AlertDialog(
             onDismissRequest = { showSentAlerts = false },
             title = { Text("Notifications sent") },
             text = {
-                if (sentAlerts.isEmpty()) Text("No notifications have been sent.")
-                else LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    items(sentAlerts) { alert ->
-                        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                            Text(alert.title, fontWeight = FontWeight.Bold)
-                            Text(alert.body)
-                            Text("To: ${alert.recipient}", fontSize = 12.sp, color = Color.Gray)
+                if (sent.isEmpty()) {
+                    Text("No notifications have been sent.")
+                } else {
+                    LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                        items(sent, key = { "${it.first}-${it.second.hashCode()}" }) { (sentAt, text, recipients) ->
+                            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                                Text(text, fontWeight = FontWeight.Bold)
+                                Text(
+                                    format.format(Date(sentAt)),
+                                    fontSize = 12.sp,
+                                    color = Color.Gray
+                                )
+                                Text(
+                                    "To: " + recipients.joinToString {
+                                        entrantNames[it]?.ifBlank { null } ?: it
+                                    },
+                                    fontSize = 12.sp,
+                                    color = Color.Gray
+                                )
+                            }
+                            HorizontalDivider()
                         }
                     }
                 }
