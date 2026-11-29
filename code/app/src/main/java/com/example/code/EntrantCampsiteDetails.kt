@@ -69,7 +69,7 @@ import androidx.compose.ui.platform.LocalLocale
 // TODO: DELETE these colours. We want colour choices to be in ui.Theme
 private val ScreenBackground = Color(0xFFFDF8F3)
 private val ButtonPurple = Color(0xFF6750A4)
-
+//s
 /** Campsite Details Screen
  * Show the Details of the Screen
  * I Used Sonnet 5.0 in order to make the basic GUI Structure
@@ -607,6 +607,17 @@ private fun CampsiteDetailsTab(campsite: Campsite?, group: SharedLottery?, owner
         text = campsite?.getDescription() ?: "",
         fontSize = 16.sp
     )
+
+    // US 02.11.01: Display Campsite Rules & Policies in details view
+    // Prompt: "US 02.11.01 As a campsite owner, I want entrants to confirm that they have read the campsite rules and policies before confirming their reservation."
+    val rules = campsite?.getRules().orEmpty()
+    if (rules.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(12.dp))
+        Text("Rules & Policies:", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        rules.forEach { rule ->
+            Text("• $rule", fontSize = 16.sp)
+        }
+    }
 }
 
 /** Colour behind the dates a campsite is available (light blue) */

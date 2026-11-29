@@ -1,3 +1,30 @@
+/**
+ * Campsite owner screens and workflows.
+ *
+ * [CampsiteOwnerLoginScreen]    Owner sign-up and login. Supports US 02.01.01.
+ * [CampsiteOwnerMainScreen]     Owner campsite dashboard and management actions:
+ *                               US 02.01.02–02.01.04, US 02.02.01, US 02.03.01,
+ *                               US 02.04.01–02.04.08, US 02.05.01, US 02.06.01,
+ *                               US 02.07.01–02.07.03, US 02.08.01, US 02.09.01,
+ *                               US 02.10.01–02.10.02, and US 02.12.01.
+ * [AddEditCampsite]             Register a campsite and create or update its details:
+ *                               name, location, amenities, occupancy, map coordinates,
+ *                               optional image, tags, and rules. Supports US 02.01.01–02.01.03.
+ * [LotteryDialog]               Configure individual and shared lottery listings, periods,
+ *                               participating campsites, winner count, and optional waitlist
+ *                               capacity. Supports US 02.04.01–02.04.08.
+ * [NotificationDialog]          Send messages to lottery waitlist entrants and view sent
+ *                               notifications. Supports US 02.10.01–02.10.02.
+ * [CampsiteOwnerProfileScreen]  View and manage campsite owner profile details.
+ * [EditCampsiteOwnerProfileDialog] Edit owner contact information and profile image.
+ * [QRCodeImage]                 Display the unique campsite QR code. Supports US 02.02.01.
+ *
+ * Reservation actions on the dashboard support viewing currently booked dates
+ * (US 02.06.01), active, past, and cancelled reservations (US 02.07.01–02.07.03),
+ * rejecting a reservation (US 02.08.01), and messaging a reserving user (US 02.12.01).
+ * Lottery waitlist tools support viewing entrants (US 02.09.01) and automatic winner
+ * selection after registration closes (US 02.05.01).
+ */
 package com.example.code
 
 import android.app.DatePickerDialog
@@ -134,6 +161,22 @@ private val OwnerDarkColors = OwnerThemeColors(
     secondaryText = Color(0xFF1A1A1A)
 )
 
+/**
+ * Campsite owner dashboard for managing owned campsites, lottery listings, reservations,
+ * entrant notifications, and campsite QR codes.
+ *
+ * Supports US 02.01.03 (update details), US 02.01.04 (view details), US 02.02.01 (QR code),
+ * US 02.03.01 (view owned campsites), US 02.04.01–02.04.08 (create and update individual
+ * or shared lottery listings, registration and booking periods, winner count, and waitlist
+ * capacity), US 02.05.01 (draw winners after registration closes), US 02.06.01 (view booked
+ * dates), US 02.07.01–02.07.03 (active, past, and cancelled reservations), US 02.08.01
+ * (reject reservations), US 02.09.01 (view waitlist entrants), US 02.10.01–02.10.02
+ * (send and review notifications), and US 02.12.01 (message a reserving user).
+ *
+ * @param navController Navigation controller used to open related owner screens.
+ * @param appState Shared application state containing the signed-in owner and repositories.
+ * @param darkTheme Whether the dashboard uses its dark color palette.
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
 fun CampsiteOwnerMainScreen(
@@ -937,6 +980,11 @@ private fun OwnerReservationListDialog(
  *  name, location, description (amenities), maximum occupancy, map location, optional image, and tags."
  *  Implemented with Android Studio AI Agent.
  */
+/**
+ * Dialog for creating a campsite or editing its owner-provided details.
+ * Supports US 02.01.01 (register a campsite) and US 02.01.02–02.01.03 (provide and update
+ * its name, location, amenities, occupancy, map coordinates, optional image, tags, and rules).
+ */
 @Composable
 fun AddEditCampsite(
     title: String,
@@ -1428,6 +1476,10 @@ private fun pickDate(context: Context, minDateMillis: Long?, onSelected: (Long) 
 The notification dialog in campsite owner main screen doesnt work as intended, its supposed to make a new chat message object to every entrant in the waitlist, like whats done in entrant messages screen
 how do i fix this
 * */
+/**
+ * Dialog for composing and sending a message to entrants on a campsite waitlist.
+ * Supports US 02.10.01 (send notifications to waitlist entrants).
+ */
 @Composable
 fun NotificationDialog(
     campsite: PreviewCampsite,
