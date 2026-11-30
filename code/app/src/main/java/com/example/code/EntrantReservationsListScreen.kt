@@ -1,6 +1,7 @@
 package com.example.code
 
 import android.os.Build
+import android.widget.Toast
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -58,20 +59,24 @@ import java.util.Locale
 import java.time.LocalDate
 import java.time.LocalDateTime
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalContext
 
 
 /**
  *  ReservationListScreen: Where the Entrant can use past and present campsites, and delete them
  *  From Lists
+ *  A dropdown picks which of the entrant's lists is shown. Each campsite is a [CampsiteCard];
+ *  removing a reserved campsite cancels the reservation, and removing one from the Waiting List
+ *  or Active Campsites also takes the entrant off that campsite's waiting list.
  *  I used Sonnet 5.0 to integrate the backend and
  *  Prompt: "Can you make the GUI based on the given Image?"
  *  Conversation: https://claude.ai/share/4dfdf023-c5f7-4f56-b9f3-f9e8bb4d5756
  *
- *  Prompt: "Can you itnegrate the database with the frontend?"
+ *  Prompt: "Can you integrate the database with the frontend?"
  *  Conversation: https://claude.ai/share/b0990579-fe55-4946-828d-1830efc58118
  *
- *  @param navController control screen switching
- *  @param appState app state
+ *  @param navController used to open a campsite's details or its chat
+ *  @param appState current app state; supplies the signed-in entrant and their campsite lists
  */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
@@ -79,6 +84,7 @@ fun ReservationsListScreen(
     navController: NavController,
     appState: AppState
 ) {
+    val context = LocalContext.current
 
     val entrant by produceState<Entrant?>(
         initialValue = null,
@@ -111,6 +117,7 @@ fun ReservationsListScreen(
     }
 
     val campsiteCache = remember { mutableStateMapOf<String, Campsite>() }
+    var cancellingCampsiteID by remember { mutableStateOf<String?>(null) }
 
     // Campsite whose Info popup is open (null = closed)
     var infoCampsiteID by remember { mutableStateOf<String?>(null) }
@@ -216,7 +223,8 @@ fun ReservationsListScreen(
                         navController.navigate("entrantMessages/$campsite")
                     },
                     onInfo = { infoCampsiteID = campsite },
-                    onRemove = {
+                    onRemove = onRemove@{
+                        if (cancellingCampsiteID == campsite) return@onRemove
                         val list = selectedList
                         val removeFromProfile = {
                             entrant?.let { appState.entrants.removeEntrantCampsite(it, list, campsite) }
@@ -232,9 +240,15 @@ fun ReservationsListScreen(
                                 }
                             }
                         } else if (list == RESERVED_CAMPSITES && userID != null) {
-                            // Cancel the booking (message + notification), then take it off the list
-                            cancelReservation(appState, campsiteCache[campsite], campsite, userID)
-                            removeFromProfile()
+                            // Remove the card only after the cancellation messages and profile
+                            // update have committed together. A failed or still-loading chat stays reserved.
+                            val currentEntrant = entrant ?: return@onRemove
+                            cancellingCampsiteID = campsite
+                            appState.entrants.cancelSoloReservation(currentEntrant, campsiteCache[campsite], campsite) { saved ->
+                                cancellingCampsiteID = null
+                                if (saved) displayedCampsites.remove(campsite)
+                                else Toast.makeText(context, "Could not cancel reservation. Try again.", Toast.LENGTH_LONG).show()
+                            }
                         } else if ((list == WAITING_LIST || list == ACTIVE_CAMPSITES) && userID != null) {
                             appState.campsites.removeFromWaitingList(campsite, userID) { removed ->
                                 if (removed) {
@@ -287,6 +301,17 @@ fun ReservationsListScreen(
  * Used Sonnet 5.0 in order to get the card
  * Prompt: "Can you make the card its own function?"
  * Conversation: https://claude.ai/share/b0990579-fe55-4946-828d-1830efc58118
+ *
+ * Shows a campsite's photo, name, location and lottery start/end dates, with buttons to remove
+ * it, see its info and open its chat.
+ *
+ * @param campsiteID ID of the campsite; shown in place of the name until [campsiteData] loads
+ * @param campsiteData the campsite, or null while it loads
+ * @param onRemove called when the remove button is pressed
+ * @param modifier modifier applied to the card
+ * @param onClick called when the card is tapped
+ * @param onChat called when the chat button is pressed
+ * @param onInfo called when the info button is pressed
  */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
@@ -396,21 +421,25 @@ const val RESERVED_CAMPSITES = "Reserved_Campsites" // Campsites the entrant act
 const val WAITING_LIST = "Waiting_List"
 
 /** List key shown to the user: "Waiting_List" -> "Waiting List"
- * @param key list from campsite
  * Display Keys without the underscore
  * Model: Opus 5.5
  * Date: Nov 23, 2026
  * Prompt: "Can you make the keys remove their underscore?"
  * Convo: https://claude.ai/share/e282e67a-f3db-4225-b23d-1cadc614a63f
+ *
+ * @param key list key as stored in Firestore (e.g. [WAITING_LIST])
+ * @return the key with its underscores replaced by spaces
  */
 fun formatListName(key: String): String = key.replace('_', ' ')
 
 /** Format Lottery date shown on cards: "November 20, 2026" ("Not set" if there is no date)
- * @param date Date
  * Model: Opus 5.5
  * Date: Nov 23, 2026
  * Prompt: "Can you format the date?"
  * Convo: https://claude.ai/share/e282e67a-f3db-4225-b23d-1cadc614a63f
+ *
+ * @param date the lottery date, or null if it isn't set
+ * @return the date written out (e.g. "November 20, 2026"), or "Not set" if [date] is null
  */
 @RequiresApi(Build.VERSION_CODES.O)
 fun formatLotteryDate(date: LocalDateTime?): String =
@@ -418,16 +447,17 @@ fun formatLotteryDate(date: LocalDateTime?): String =
 
 /** Once a campsite's lottery has started, moves it from the entrant's Waiting List to their
  *  Active Campsites list. The entrant stays on the campsite's waitingList, which is the lottery pool.
- *  @param appState appstate controls app state
- *  @param entrant Entrant object
- *  @param campsite campsite to move to
- *
- *  @return true if anything was moved
- *
+ *  For a shared lottery, only its first (anchor) campsite is moved, once the shared lottery opens.
  * Model: Opus 5.5
  * Date: Nov 23, 2026
  * Prompt: "Can you make make it so Active Campsite and Past Campsites change"
  * Convo: https://claude.ai/share/e282e67a-f3db-4225-b23d-1cadc614a63f
+ *
+ *  @param appState current app state; used to look up shared lotteries and save the entrant's lists
+ *  @param entrant entrant whose lists are updated
+ *  @param campsite campsite to move
+ *  @return true if the campsite was moved, false if nothing changed (the lottery hasn't
+ *          started, or the campsite isn't on the entrant's Waiting List)
  */
 @RequiresApi(Build.VERSION_CODES.O)
 fun moveToActiveLotteryIfStarted(appState: AppState, entrant: Entrant, campsite: Campsite): Boolean {
@@ -446,11 +476,14 @@ fun moveToActiveLotteryIfStarted(appState: AppState, entrant: Entrant, campsite:
 
 /** The entrant's booked stay dates in one conversation: location index -> sorted dates.
  *  Uses the latest decision per location, so declined or changed bookings don't show up.
- *  @param messages Used to take dates
  * Model: Opus 5.5
  * Date: Nov 23, 2026
  * Prompt: "Can you make it so Active Campsite and Past Campsites change"
  * Convo: https://claude.ai/share/e282e67a-f3db-4225-b23d-1cadc614a63f
+ *
+ *  @param messages the conversation's messages with one campsite
+ *  @return location index -> that location's booked dates, sorted; locations with no confirmed
+ *          booking are left out
  */
 @RequiresApi(Build.VERSION_CODES.O)
 internal fun bookedDates(messages: List<ChatMessage>): Map<Int, List<LocalDate>> =
@@ -467,11 +500,13 @@ internal fun bookedDates(messages: List<ChatMessage>): Map<Int, List<LocalDate>>
         .toMap()
 
 /** Groups sorted dates into runs of consecutive days: [5, 6, 7, 10] -> [5..7, 10..10]
- * @param dates dates
  * Model: Opus 5.5
  * Date: Nov 28, 2026
  * Prompt: "Can you add an info button for dates?"
  * Convo: https://claude.ai/share/e5566799-ec14-41ff-8dea-3ac3b47d85b1
+ *
+ * @param dates dates to group (they're sorted and de-duplicated first, so any order works)
+ * @return each run as a (first day, last day) pair, earliest first
  */
 @RequiresApi(Build.VERSION_CODES.O)
 internal fun consecutiveRanges(dates: List<LocalDate>): List<Pair<LocalDate, LocalDate>> {
@@ -485,13 +520,15 @@ internal fun consecutiveRanges(dates: List<LocalDate>): List<Pair<LocalDate, Loc
 }
 
 /** Popup listing the dates the entrant booked at [campsite], per location, plus a calendar
- * @param campsite campsite
- * @param bookings list of dates for a location (key)
- * @param onDismiss makes it go away
  * Model: Opus 5.5
  * Date: Nov 28, 2026
  * Prompt: "Can you add an info button for dates?"
  * Convo: https://claude.ai/share/e5566799-ec14-41ff-8dea-3ac3b47d85b1
+ *
+ * @param campsite campsite the dates were booked at, or null while it loads (locations are then
+ *        shown as "Location 1", "Location 2", ...)
+ * @param bookings location index -> the dates booked at that location
+ * @param onDismiss called when the dialog is closed
  */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable

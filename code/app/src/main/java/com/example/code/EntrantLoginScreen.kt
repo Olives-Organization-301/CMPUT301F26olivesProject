@@ -42,17 +42,24 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.example.code.classes.AppState
 import com.example.code.classes.Entrant
-/**
- * added the same functionality as campsite owner for log in screen**/
+// Added the same functionality as the campsite owner's login screen
+// Login screen colours
 private val ScreenBackground = Color(0xFFFEF9F3)
 private val FieldBackground = Color(0xFFF0E0D0)
 private val ButtonBlue = Color(0xFF274690)
 private val FieldLine = Color(0xFF333333)
 
 /**
- * Login Screen for Entrant Screen to use?
- * @param navController Handle screen switching
- * @param appState handle how app is switched
+ * Login and sign-up screen for entrants. Entrants sign in with just an email (no password), or
+ * with their device ID. Signing up also asks for a name; if it's left blank, the part of the
+ * email before "@" is used. On success the entrant's ID is saved to [appState] and to the device
+ * ([DeviceIdentity]), and the app opens the main search screen, removing this screen from the
+ * back stack.
+ *
+ * @param navController used to go back, and to open the main search screen after logging in
+ * @param appState current app state; [AppState.userID] and [AppState.role] are set on success,
+ *        and its entrants database is used to look up and create accounts
+ * @param startInSignUp true to open in sign-up mode (from the "Sign up" button), false for login
  */
 @Composable
 fun EntrantLoginScreen(
@@ -71,6 +78,10 @@ fun EntrantLoginScreen(
      *  [deviceLogin] only changes the error messages: "Sign up with Device ID" uses the
      *  device ID as both the email and the username, so it shares this same flow.
      *  Prompt: "Can you
+     *
+     *  @param email email to look up, already trimmed and lowercased (or the device ID)
+     *  @param username name for a new account; ignored when logging in
+     *  @param deviceLogin true for the Device ID buttons; only changes the error messages
      */
     fun submit(email: String, username: String, deviceLogin: Boolean = false) {
         appState.entrants.searchEntrantsByEmail(email) { existing ->
@@ -197,6 +208,15 @@ fun EntrantLoginScreen(
     }
 }
 
+/**
+ * A labelled text field in the login screen's style, with a clear (✕) button at the end.
+ *
+ * @param label text shown above the field
+ * @param value current text in the field
+ * @param onValueChange called with the new text when the user types, or with "" when the clear
+ *        button is pressed
+ * @param keyboardType keyboard to show (e.g. [KeyboardType.Email] for the email field)
+ */
 @Composable
 private fun LoginField(
     label: String,
@@ -236,6 +256,11 @@ private fun LoginField(
     }
 }
 
+/**
+ * Draws the clear-field icon: a 26dp circle outline with an ✕ inside.
+ *
+ * @param tint colour of the circle and the ✕
+ */
 @Composable
 private fun CancelIcon(tint: Color) {
     Canvas(modifier = Modifier.size(26.dp)) {

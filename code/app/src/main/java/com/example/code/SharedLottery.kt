@@ -11,47 +11,8 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import java.time.LocalDate
 import java.time.LocalDateTime
-
-internal data class SharedLotteryBooking(
-    val campsiteID: String,
-    val location: Int,
-    val dates: List<String>,
-    val status: String,
-)
-
-internal data class SharedLottery(
-    val id: String,
-    val ownerID: String,
-    val campsiteIDs: List<String>,
-    val opens: LocalDateTime,
-    val closes: LocalDateTime,
-    val capacity: Int?,
-    val winnerCount: Int,
-    val entrants: List<String>,
-    val winners: List<String>,
-    val drawn: Boolean,
-    val bookings: Map<String, SharedLotteryBooking>,
-    val notificationsPending: Boolean = false,
-    val ownerIDs: List<String> = listOf(ownerID),
-) {
-    val anchorID: String get() = campsiteIDs.first()
-
-    fun gate(now: LocalDateTime) = registrationGate(opens, closes, drawn, now)
-
-    /** Joining / leaving: also allowed before the lottery opens (waiting list), see [waitlistGate] */
-    fun entryGate(now: LocalDateTime) = waitlistGate(opens, closes, drawn, now)
-
-    fun admission(entrantID: String, now: LocalDateTime) =
-        waitlistAdmission(entryGate(now), entrants, capacity, entrantID)
-
-    fun bookedDates(campsiteID: String, location: Int): Set<String> = bookings.values
-        .filter { it.campsiteID == campsiteID && it.location == location && it.status == RESERVATION_CONFIRMED }
-        .flatMap { it.dates }.toSet()
-
-    fun canBook(entrantID: String, campsiteID: String, location: Int, dates: List<String>): Boolean =
-        drawn && entrantID in winners && entrantID !in bookings && campsiteID in campsiteIDs &&
-            location >= 0 && dates.isNotEmpty() && dates.none { it in bookedDates(campsiteID, location) }
-}
+import com.example.code.classes.SharedLottery
+import com.example.code.classes.SharedLotteryBooking
 
 /**
  * US 02.04.02 and 02.04.08 store one registration window, waitlist and result for
@@ -65,6 +26,13 @@ internal data class SharedLottery(
  * site documents. Another owner's site must have allowSharedLottery set by that owner. The
  * transaction rechecks this offer and membership so two devices cannot claim a site twice.
  * Booking and cancellation messages use the booked site's owner, not the coordinator.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param db The Firestore instance
  */
 @RequiresApi(Build.VERSION_CODES.O)
 internal class SharedLotteryRepository(private val db: FirebaseFirestore) {
@@ -84,9 +52,52 @@ internal class SharedLotteryRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    /**
+     * Looks up a loaded shared lottery by ID (no database read).
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
+     * @param id The lottery's ID
+     * @return The lottery, or null if it isn't loaded
+     */
     fun find(id: String): SharedLottery? = listings.firstOrNull { it.id == id }
+    /**
+     * Every loaded shared lottery (a copy of the list).
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     */
     fun all(): List<SharedLottery> = listings.toList()
 
+    /**
+     * Creates or edits a shared lottery in one transaction, then marks each campsite with the
+     * lottery's ID (and clears it from campsites that were removed). Refused if:
+     * - there are fewer than 2 campsites, duplicates, or invalid dates / cap / winner count
+     * - the caller isn't the coordinator, or registration has closed
+     * - the anchor campsite changes, or campsites change after registration opened
+     * - the start date moves after registration opened
+     * - a new campsite is already in a lottery, has entrants or results, or belongs to another
+     *   owner who hasn't offered it (allowSharedLottery)
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
+     * @param id          The lottery to edit, or null to create a new one
+     * @param ownerID     The coordinating owner
+     * @param campsiteIDs The campsites; the first one is the anchor
+     * @param opens       When registration opens
+     * @param closes      When registration closes
+     * @param capacity    Waitlist cap, or null for no cap
+     * @param winnerCount How many entrants win (at least 1)
+     * @return A Task with true if it was saved, false if refused
+     */
     fun save(
         id: String?,
         ownerID: String,
@@ -151,7 +162,21 @@ internal class SharedLotteryRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    /** The group and the entrant's list are updated together, including retries from another campsite. */
+    /** The group and the entrant's list are updated together, including retries from another campsite.
+     *
+     * Joining puts the anchor campsite on the entrant's Waiting List before registration opens,
+     * or Active Campsites once it's open. Leaving removes it from both.
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
+     * @param id        The shared lottery
+     * @param entrantID The entrant
+     * @param join      True to join, false to leave
+     * @return A Task with JOINED if it worked, otherwise why not (FAILED if the lottery is missing)
+     */
     fun updateEntry(id: String, entrantID: String, join: Boolean): Task<WaitlistJoinResult> {
         val ref = lotteries.document(id)
         return db.runTransaction { tx ->
@@ -176,7 +201,25 @@ internal class SharedLotteryRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    /** A winner claims one campsite and location. Read the same group document for every claim. */
+    /** A winner claims one campsite and location. Read the same group document for every claim.
+     *
+     * Checks that the dates are free and within the campsite's stay dates, and that the rules
+     * match the published ones; then saves the booking, moves the campsite to Reserved
+     * Campsites and sends the confirmation message, all in one transaction.
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
+     * @param id                The shared lottery
+     * @param entrantID         The winner
+     * @param campsiteID        The campsite they chose
+     * @param location          The location they chose (0 = location 1)
+     * @param dates             The days they picked (today or later)
+     * @param acknowledgedRules The campsite rules they agreed to
+     * @return A Task with true if it was booked, false if refused
+     */
     fun confirm(
         id: String,
         entrantID: String,
@@ -226,6 +269,19 @@ internal class SharedLotteryRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    /**
+     * A winner turns down their shared lottery spot: saves the decline, removes the anchor
+     * campsite from their lists, and sends the automated message.
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
+     * @param id        The shared lottery
+     * @param entrantID The winner declining
+     * @return A Task with true if saved, false if they didn't win or already booked/declined
+     */
     fun decline(id: String, entrantID: String): Task<Boolean> {
         val ref = lotteries.document(id)
         val messageRef = messages.document()
@@ -246,13 +302,52 @@ internal class SharedLotteryRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    /**
+     * The campsite's owner rejects a booking (see [cancelBooking]).
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
+     * @param message The booking's confirmation message (gives the lottery, entrant and campsite)
+     * @param ownerID The owner rejecting it (must own the booked campsite)
+     * @return A Task with true if it was cancelled
+     */
     fun reject(message: ChatMessage, ownerID: String): Task<Boolean> =
         cancelBooking(message.lotteryID, message.entrantID, message.campsiteID, ownerID)
 
+    /**
+     * The entrant cancels their own booking (see [cancelBooking]).
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
+     * @param id         The shared lottery
+     * @param entrantID  The entrant cancelling
+     * @param campsiteID The campsite they booked
+     * @return A Task with true if it was cancelled
+     */
     fun cancel(id: String, entrantID: String, campsiteID: String): Task<Boolean> =
         cancelBooking(id, entrantID, campsiteID, ownerID = null)
 
-    /** Release the booked nights and publish the cancellation in the same transaction. */
+    /** Release the booked nights and publish the cancellation in the same transaction.
+     *
+     * Only confirmed bookings with at least one day today or later can be cancelled.
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
+     * @param id         The shared lottery
+     * @param entrantID  The entrant whose booking it is
+     * @param campsiteID The booked campsite
+     * @param ownerID    The owner rejecting it, or null when the entrant cancels
+     * @return A Task with true if it was cancelled, false if refused
+     */
     private fun cancelBooking(id: String, entrantID: String, campsiteID: String, ownerID: String?): Task<Boolean> {
         val ref = lotteries.document(id)
         val profile = entrants.document(entrantID)
@@ -284,6 +379,19 @@ internal class SharedLotteryRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    /**
+     * True if every date is today or later and inside one of the campsite's stay ranges.
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
+     * @param dates The days picked
+     * @param site  The campsite document (its vacationStartTimes)
+     * @param today Today's date
+     * @return False if [dates] is empty or any day falls outside
+     */
     private fun validStayDates(dates: List<LocalDate>, site: DocumentSnapshot, today: LocalDate): Boolean {
         val ranges = (site.get("vacationStartTimes") as? List<*>).orEmpty().mapNotNull {
             val range = it as? Map<*, *> ?: return@mapNotNull null
@@ -294,6 +402,17 @@ internal class SharedLotteryRepository(private val db: FirebaseFirestore) {
         return dates.isNotEmpty() && dates.all { date -> !date.isBefore(today) && ranges.any { date in it } }
     }
 
+    /**
+     * Turns a "lotteries" document into a [SharedLottery].
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
+     * @param doc The lottery document
+     * @return The lottery, or null if it has no campsites or its dates can't be read
+     */
     internal fun parse(doc: DocumentSnapshot): SharedLottery? {
         val sites = doc.strings("campsiteIDs")
         val opens = parseDate(doc.get("lotteryStartDate")) ?: return null
@@ -316,12 +435,57 @@ internal class SharedLotteryRepository(private val db: FirebaseFirestore) {
             doc.strings("ownerIDs").ifEmpty { listOf(doc.getString("ownerID").orEmpty()) })
     }
 
+    /**
+     * The fields saved for one booking in the lottery's "bookings" map.
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
+     * @param campsiteID The booked campsite
+     * @param location   The booked location
+     * @param dates      The booked days
+     * @param status     RESERVATION_CONFIRMED or RESERVATION_DECLINED
+     */
     private fun bookingFields(campsiteID: String, location: Int, dates: List<String>, status: String) =
         mapOf("campsiteID" to campsiteID, "location" to location, "dates" to dates, "status" to status)
 
+    /**
+     * The campsite's owner ID (checks the older field names too).
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
+     * @param doc The campsite document
+     * @return The owner's ID, or null if none is saved
+     */
     private fun siteOwner(doc: DocumentSnapshot) =
         sequenceOf("ownerID", "OwnerID", "ownerId", "owner_id").firstNotNullOfOrNull { doc.get(it)?.toString() }
 
+    /**
+     * Reads a list of Strings from this document (empty if missing).
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
+     * @param key The field name
+     */
     private fun DocumentSnapshot.strings(key: String) = (get(key) as? List<*>)?.filterIsInstance<String>().orEmpty()
+    /**
+     * Reads an ISO-8601 date-time saved as a String.
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
+     * @param value The raw Firestore value
+     * @return The date-time, or null if it's missing or can't be read
+     */
     private fun parseDate(value: Any?) = (value as? String)?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
 }

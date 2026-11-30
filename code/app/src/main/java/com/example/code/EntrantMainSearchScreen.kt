@@ -54,6 +54,10 @@ import com.example.code.classes.SearchFilters
 
 /** # Search Screen
  *  Implementation of the Entrants' Main Screen as seen in the Figma.
+ *  Lists every campsite, filtered by the entrant's [SearchFilters] (campsites in a shared lottery
+ *  use the shared lottery's dates) and sorted by how close each name is to the search text
+ *  ([levenshteinDist]). Tapping a card, or scanning a campsite's QR code, opens its details; the
+ *  buttons along the bottom open the reservations list, messages and profile.
  *
  *  Prototype was gained from this conversation with Claude Sonnet 5.0:
  *  Prompt: "Can you Do the GUI Based on this screenshot?"
@@ -63,6 +67,10 @@ import com.example.code.classes.SearchFilters
  *  Prompt: "How Can you make a searching function? How do I check Levenshtein's Distance?"
  *  https://claude.ai/share/327fdf39-7b02-40b7-9f26-c5f66c048f9b (The Searching stuff)
  *
+ *  @param navController used to open campsite details and the other entrant screens
+ *  @param appState current app state; supplies the campsites and shared lotteries to list
+ *  @param onUpdateCampsiteId called with a campsite's ID right before its details open, so the
+ *         details screen knows which campsite to show
  */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
@@ -262,6 +270,11 @@ fun MainSearchScreen(
  * Based on String Similarity
  * Prompt: "How do I use Levenshtein's Distance to "
  * Claude Convo: https://claude.ai/share/327fdf39-7b02-40b7-9f26-c5f66c048f9b
+ *
+ * @param a first string (the search text)
+ * @param b second string (a campsite's name)
+ * @return the fewest single-character insertions, deletions or substitutions needed to turn
+ *         [a] into [b]; 0 means they're identical. The comparison is case-sensitive.
  */
 fun levenshteinDist(a: String, b: String): Int {
     val aLength = a.length + 1
@@ -290,6 +303,14 @@ fun levenshteinDist(a: String, b: String): Int {
  * Can change Date, country, min and max guest number
  * Prompt: "How can I handle search filtering?"
  * Claude convo: https://claude.ai/share/1fc95a02-f5f0-415b-8055-adf22f799619
+ * Dates are typed in ISO format (e.g. 2026-11-20T00:00). Save is disabled while a date can't be
+ * read, the end date is before the start date, or the minimum guests is above the maximum.
+ *
+ * @param initial filters currently applied; the fields start with these values
+ * @param onSave called with the new filters when Save is pressed (blank fields mean no filter)
+ * @param onClear called when Clear is pressed, to remove every filter
+ * @param onDismiss called when Cancel is pressed or the dialog is dismissed; the filters stay
+ *        the same
  */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
