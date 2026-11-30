@@ -184,6 +184,33 @@ fun AdminMainSearchScreen(
     ) {
         // added by Gemini 11.24.26 / wrapping search/card screens + menu bar in a column
         Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, top = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Admin", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = colors.title)
+
+                Button(
+                    onClick = {
+                        appState.userID = null
+                        appState.role = ""
+                        navController.navigate(ADMIN_LOGIN_ROUTE) {
+                            popUpTo("AdminMainSearchScreen") { inclusive = true }
+                        }
+                    },
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.secondaryButton.copy(alpha = 0.3f),
+                        contentColor = colors.title
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    Text("Log out", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
             TopTabs(selected = selectedTop, onSelect = { selectedTop = it }, colors = colors)
 
             Box(modifier = Modifier.weight(1f)){
