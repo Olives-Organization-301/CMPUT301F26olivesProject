@@ -125,17 +125,8 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.UUID
-
-data class OwnerThemeColors(
-    val gradient: List<Color>,
-    val title: Color,
-    val subtitle: Color,
-    val footer: Color,
-    val primaryButton: Color,
-    val primaryText: Color,
-    val secondaryButton: Color,
-    val secondaryText: Color
-)
+import com.example.code.classes.OwnerThemeColors
+import com.example.code.classes.SharedLottery
 
 private val OwnerLightColors = OwnerThemeColors(
     gradient = listOf(Color(0xFFFFF8EE), Color(0xFFFDE8CB)),
@@ -160,6 +151,7 @@ private val OwnerDarkColors = OwnerThemeColors(
 )
 
 /**
+ * **This was made using Codex on November 27, 2026. Prompt: Can you please document the campsite owner screens?
  * Campsite owner dashboard for managing owned campsites, lottery listings, reservations,
  * entrant notifications, and campsite QR codes.
  *
@@ -428,14 +420,16 @@ fun CampsiteOwnerMainScreen(
                     onClick = { showReservationList = true },
                     shape = RoundedCornerShape(20.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = colors.secondaryButton.copy(alpha = 0.4f), contentColor = colors.title),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(4.dp)
                 ) { Text("List", maxLines = 1, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
 
                 Button(
                     onClick = { showQRCodeDialog = true },
                     shape = RoundedCornerShape(20.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = colors.secondaryButton.copy(alpha = 0.4f), contentColor = colors.title),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(4.dp)
                 ) { Text("QR Code", maxLines = 1, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
 
                 Button(
@@ -443,15 +437,17 @@ fun CampsiteOwnerMainScreen(
                     onClick = { navController.navigate("campsiteOwnerProfileScreen") },
                     shape = RoundedCornerShape(20.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = colors.secondaryButton.copy(alpha = 0.4f), contentColor = colors.title),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(4.dp)
                 ) { Text("Account", maxLines = 1, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
 
                 Button(
                     onClick = { navController.navigate("campsiteChat") },
                     shape = RoundedCornerShape(20.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = colors.secondaryButton.copy(alpha = 0.4f), contentColor = colors.title),
-                    modifier = Modifier.weight(1f)
-                ) { Text("Messages", maxLines = 1, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(4.dp)
+                ) { Text("Messages", maxLines = 1, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
             }
         }
     }
@@ -683,7 +679,7 @@ fun CampsiteOwnerMainScreen(
         val group = groupID?.let { appState.campsites.sharedLotteries.find(it) }
         val eligibleSites = appState.campsites.campsites.filter {
             (it.getOwnerID() == appState.userID || it.allowSharedLottery) && it.sharedLotteryID == null &&
-                !it.isLotteryDrawn() && it.getWaitingList().isEmpty()
+                    !it.isLotteryDrawn() && it.getWaitingList().isEmpty()
         }
         val options = (eligibleSites + appState.campsites.campsites.filter {
             it.campsiteID in group?.campsiteIDs.orEmpty()
@@ -814,9 +810,9 @@ fun CampsiteOwnerMainScreen(
                                     entrantsById[decision.entrantID]?.let { entrant ->
                                         val hasOtherConfirmed = ownerReservationDecisions(
                                             appState.chat.conversation(current.campsiteID, decision.entrantID) +
-                                                appState.chat.messages.filter {
-                                                    it.campsiteID == current.campsiteID && it.entrantID == decision.entrantID
-                                                }
+                                                    appState.chat.messages.filter {
+                                                        it.campsiteID == current.campsiteID && it.entrantID == decision.entrantID
+                                                    }
                                         ).any { it.type == RESERVATION_CONFIRMED && it.locationIndex != decision.locationIndex }
                                         if (!hasOtherConfirmed) appState.entrants.removeEntrantCampsite(
                                             entrant, RESERVED_CAMPSITES, current.campsiteID
@@ -839,7 +835,19 @@ fun CampsiteOwnerMainScreen(
     }
 }
 
-/** Codex prompt: "so for campsite owner, when list is clicked, I want there to be options for past reservations and active reservations" */
+/** Codex prompt: "so for campsite owner, when list is clicked, I want there to be options for past reservations and active reservations"
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param messages      Every chat message (reservations are read from these)
+ * @param ownerID       The logged-in owner
+ * @param campsiteNames campsiteID -> name, for the rows
+ * @param entrantNames  entrantID -> name, for the rows (falls back to the ID)
+ * @param onDismiss     Called when the popup is closed
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
 private fun OwnerReservationListDialog(
@@ -918,6 +926,19 @@ private fun OwnerReservationListDialog(
  * Dialog for creating a campsite or editing its owner-provided details.
  * Supports US 02.01.01 (register a campsite) and US 02.01.02–02.01.03 (provide and update
  * its name, location, amenities, occupancy, map coordinates, optional image, tags, and rules).
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param title        Heading shown at the top (e.g. "Add Campsite" or "Edit Campsite")
+ * @param initial      The campsite being edited, or null to create a new one
+ * @param onDismiss    Called when the form is closed without saving
+ * @param defaultRules The owner's saved rules, used to start a new campsite's rules
+ * @param saving       True while a save is in progress (disables saving again)
+ * @param onSave       Called with the filled-in draft campsite. A new campsite has a blank
+ *                     owner and ID; the caller fills those in
  */
 @Composable
 fun AddEditCampsite(
@@ -1015,16 +1036,16 @@ fun AddEditCampsite(
                             onSave(draft)
                         },
                         enabled = !saving && name.isNotBlank() &&
-                            ((stayStartMillis == null && stayEndMillis == null) ||
-                                (stayStartMillis != null && stayEndMillis != null &&
-                                    !stayEndMillis!!.pickerDate().isBefore(stayStartMillis!!.pickerDate()))) &&
-                            (initial != null || rulesText.isNotBlank()) &&
-                            occupancy.toIntOrNull()?.let { it > 0 } == true &&
-                            ((latitude.isBlank() && longitude.isBlank()) ||
-                                (latitude.toDoubleOrNull()?.let { lat ->
-                                    longitude.toDoubleOrNull()?.let { lon -> lat in -90.0..90.0 && lon in -180.0..180.0 }
-                                } == true)) &&
-                            !processingPhoto
+                                ((stayStartMillis == null && stayEndMillis == null) ||
+                                        (stayStartMillis != null && stayEndMillis != null &&
+                                                !stayEndMillis!!.pickerDate().isBefore(stayStartMillis!!.pickerDate()))) &&
+                                (initial != null || rulesText.isNotBlank()) &&
+                                occupancy.toIntOrNull()?.let { it > 0 } == true &&
+                                ((latitude.isBlank() && longitude.isBlank()) ||
+                                        (latitude.toDoubleOrNull()?.let { lat ->
+                                            longitude.toDoubleOrNull()?.let { lon -> lat in -90.0..90.0 && lon in -180.0..180.0 }
+                                        } == true)) &&
+                                !processingPhoto
                     ) {
                         Text("Save")
                     }
@@ -1196,9 +1217,30 @@ fun AddEditCampsite(
 }
 
 /**
+ * Edits a solo lottery, or a shared one if several campsites are selected.
+ *
  * US 02.04.06 and 02.04.07. Save dates and an optional waitlist cap from one editor.
  * Codex prompts: "work on user stories 2.04.07, 2.04.06, 2.05.01, how would the idea be implemented first"
  * and "work on it then, and make the test cases, and then document the code with the necessary prompts"
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param campsite        The campsite whose lottery is being edited
+ * @param liveCampsite    The same campsite from the live listener (newest waitlist), or null
+ * @param group           Its shared lottery, or null if it isn't in one
+ * @param groupLoading    True while the shared lottery is still loading (editing is disabled)
+ * @param canEditGroup    False if another owner coordinates the shared lottery
+ * @param campsiteOptions Campsites that can be added to a shared lottery
+ * @param offered         True if this campsite is offered to other owners' shared lotteries
+ * @param onOffer         Called when the owner turns that offer on or off
+ * @param entrantNames    entrantID -> name, for the waitlist
+ * @param saving          True while a save is in progress
+ * @param onDismiss       Called when the dialog is closed
+ * @param onSave          Called with (registration start millis, end millis, waitlist cap or null,
+ *                        selected campsite IDs, winner count)
  */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
@@ -1244,12 +1286,12 @@ private fun LotteryDialog(
     val now by registrationClock()
     val openingLocked = if (group != null) !now.isBefore(group.opens) else entrants.isNotEmpty()
     val editable = canEditGroup && !groupLoading && !drawn &&
-        (group?.closes ?: liveCampsite?.getEndDate())?.let { now.isBefore(it) } != false
+            (group?.closes ?: liveCampsite?.getEndDate())?.let { now.isBefore(it) } != false
     val memberSelectionEnabled = editable && !openingLocked && !saving &&
-        (group != null || campsiteOptions.any { it.campsiteID == anchorID })
+            (group != null || campsiteOptions.any { it.campsiteID == anchorID })
     val selectionChanged = selected.toSet() != group?.campsiteIDs?.toSet()
     val membershipValid = !shared || selected.size >= 2 &&
-        (!selectionChanged || start?.pickerDate()?.atStartOfDay()?.let { now.isBefore(it) } == true)
+            (!selectionChanged || start?.pickerDate()?.atStartOfDay()?.let { now.isBefore(it) } == true)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1361,7 +1403,7 @@ private fun LotteryDialog(
                 val selectedEnd = end
                 TextButton(
                     enabled = !saving && capacityValid && membershipValid &&
-                        (!shared || (winners ?: 0) > 0) && selectedStart != null && selectedEnd != null,
+                            (!shared || (winners ?: 0) > 0) && selectedStart != null && selectedEnd != null,
                     onClick = {
                         if (selectedStart != null && selectedEnd != null) {
                             onSave(selectedStart, selectedEnd, capacity, selected, winners ?: 5)
@@ -1374,23 +1416,67 @@ private fun LotteryDialog(
     )
 }
 
+/**
+ * This date-time as epoch milliseconds in the phone's time zone (what the date picker uses).
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ */
 private fun LocalDateTime.pickerMillis() = atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+/**
+ * Epoch milliseconds from the date picker, as a date in the phone's time zone.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ */
 private fun Long.pickerDate() = Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault()).toLocalDate()
 
-/** The picked stay dates as one range covering both whole days (null until both are picked) */
+/** The picked stay dates as one range covering both whole days (null until both are picked)
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param startMillis The picked first day, in milliseconds (null if not picked)
+ * @param endMillis   The picked last day, in milliseconds (null if not picked)
+ * @return From the start of the first day to 23:59:59 on the last day, or null
+ */
 private fun stayRange(startMillis: Long?, endMillis: Long?): Pair<LocalDateTime, LocalDateTime>? {
     val start = startMillis?.pickerDate() ?: return null
     val end = endMillis?.pickerDate() ?: return null
     return start.atStartOfDay() to end.atTime(23, 59, 59)
 }
 
-/** The location line on the owner's cards: the main location's city */
+/** The location line on the owner's cards: the main location's city
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @return The main location's city, or "Location" if it has none
+ */
 private fun Campsite.ownerLocation(): String =
     getMainCoordinates()?.getCity()?.ifBlank { null } ?: "Location"
 
 /**
+ * Draws a 384x384 black-and-white QR code that encodes the campsite's ID.
+ *
  * Codex prompt: "just have one version of the UI, the one that has sign up and login and each
  * of entrant, owner and admin, and include the QR bitmap helper again"
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param campsiteID The campsite's ID (what scanning the code gives you)
+ * @return The QR code image
  */
 internal fun createCampsiteQrBitmap(campsiteID: String): Bitmap {
     val matrix = QRCodeWriter().encode(campsiteID, BarcodeFormat.QR_CODE, 384, 384)
@@ -1401,12 +1487,35 @@ internal fun createCampsiteQrBitmap(campsiteID: String): Bitmap {
     return Bitmap.createBitmap(pixels, matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
 }
 
+/**
+ * Shows a QR code for [data] (made once per value with [createCampsiteQrBitmap]).
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param data     The text to encode (a campsite ID)
+ * @param modifier Layout modifier for the image
+ */
 @Composable
 fun QRCodeImage(data: String, modifier: Modifier = Modifier) {
     val image = remember(data) { createCampsiteQrBitmap(data).asImageBitmap() }
     Image(bitmap = image, contentDescription = "Campsite QR code", modifier = modifier)
 }
 
+/**
+ * Opens Android's date picker, starting on today.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param context       Context used to show the dialog
+ * @param minDateMillis Earliest day that can be picked, in milliseconds (null for no limit)
+ * @param onSelected    Called with the picked day, in milliseconds
+ */
 private fun pickDate(context: Context, minDateMillis: Long?, onSelected: (Long) -> Unit) {
     val cal = Calendar.getInstance()
     val dialog = DatePickerDialog(
@@ -1480,6 +1589,16 @@ fun NotificationDialog(
 
     // Everyone on this campsite's waitlist. Read the live Campsite (and its shared lottery,
     // if it belongs to one), so people who joined after the owner screen loaded are included.
+    /**
+     * Everyone on this campsite's waitlist, plus its shared lottery's entrants if it's in one.
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
+     * @return The entrant IDs, without duplicates
+     */
     fun waitlistEntrantIDs(): List<String> {
         val live = appState.campsites.campsites.firstOrNull { it.campsiteID == campsite.campsiteID } ?: campsite
         val own = live.getWaitingList()
@@ -1489,6 +1608,19 @@ fun NotificationDialog(
 
     // Records one Alert per entrant. The admin's notification log (AdminMainSearchScreen)
     // reads these, so every alert an owner sends shows up there.
+    /**
+     * Saves one Alert per entrant, for the admin's notification log.
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
+     * @param entrantIDs The entrants the alert went to
+     * @param owner      The sender's name
+     * @param title      The alert's title (may be blank)
+     * @param body       The alert's text
+     */
     fun CreateAlert(entrantIDs: List<String>, owner: String, title: String, body: String) {
         for (entrantID in entrantIDs) {
             val alertID = UUID.randomUUID()
@@ -1501,6 +1633,19 @@ fun NotificationDialog(
     // (that's what entrants see, and what "View sent notifications" lists), plus an Alert for the admin log
     // made by Gabe & Opus 5.5, Nov 28, 2026; Prompt: "Can you fix this merge conflict?
     // conversation: https://claude.ai/share/e5566799-ec14-41ff-8dea-3ac3b47d85b1
+    /**
+     * Sends the notification to everyone on the waitlist as a chat message, and logs it with
+     * [CreateAlert].
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
+     * @param title Optional title (put on the first line of the message)
+     * @param body  The message text
+     * @return How many entrants were messaged (0 if the waitlist is empty)
+     */
     fun sendToWaitlist(title: String, body: String): Int {
         val entrantIDs = waitlistEntrantIDs()
         if (entrantIDs.isEmpty()) return 0
