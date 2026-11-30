@@ -13,6 +13,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDateTime
 import kotlin.random.Random
+import com.example.code.database.DatabaseAdmins
+import com.example.code.database.DatabaseCampsiteOwners
+import com.example.code.database.DatabaseCampsites
+import com.example.code.database.DatabaseEntrants
 
 /**
  * Unit and integration tests for DatabaseAdmins, DatabaseCampsiteOwners,

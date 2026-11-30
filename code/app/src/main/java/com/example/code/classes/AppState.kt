@@ -5,12 +5,12 @@ import androidx.annotation.RequiresApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.example.code.DatabaseAdmins
-import com.example.code.DatabaseAlerts
-import com.example.code.DatabaseCampsiteOwners
-import com.example.code.DatabaseCampsites
-import com.example.code.DatabaseChat
-import com.example.code.DatabaseEntrants
+import com.example.code.database.DatabaseAdmins
+import com.example.code.database.DatabaseAlerts
+import com.example.code.database.DatabaseCampsiteOwners
+import com.example.code.database.DatabaseCampsites
+import com.example.code.database.DatabaseChat
+import com.example.code.database.DatabaseEntrants
 
 /** # App State
  *  How the App manages the Databases and current user; the main place

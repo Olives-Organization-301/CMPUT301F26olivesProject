@@ -39,6 +39,12 @@ import com.example.code.classes.Campsite
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** # Admin Images Screen (unused)
+ *  Early standalone version of US 03.06.01 / US 03.03.01. The admin screen now uses [ImagesTab]
+ *  instead, which has the same behavior; this screen is not part of the navigation.
+ *  Conversation: https://claude.ai/share/cdf52d32-f73c-4fc2-b19e-b7015e307051
+ */
+
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
 fun AdminImagesScreen(navController: NavController, appState: AppState) {

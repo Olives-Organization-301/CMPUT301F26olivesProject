@@ -67,6 +67,11 @@ import androidx.compose.foundation.rememberScrollState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.example.code.classes.AdminThemeColors
+import com.example.code.classes.LogEntry
+import com.example.code.classes.PendingRemoval
+import com.example.code.classes.Profile
+import com.example.code.database.DatabaseCampsites
 
 /*
 the following admin theme colors code (light and dark) was
@@ -78,17 +83,6 @@ PROMPT: bring it visually into line with the "fancy" theming
 of the main login screen. Only modify code in a way that
 changes the visual output
  */
-data class AdminThemeColors( // data class that stores the colors
-    val gradient: List<Color>,
-    val title: Color,
-    val subtitle: Color,
-    val footer: Color,
-    val primaryButton: Color,
-    val primaryText: Color,
-    val secondaryButton: Color,
-    val secondaryText: Color
-)
-
 private val AdminLightColors = AdminThemeColors( // creating specific palette for light mode
     gradient = listOf(Color(0xFFFFF8EE), Color(0xFFFDE8CB)),
     title = Color(0xFF2B1B17),
@@ -112,10 +106,11 @@ private val AdminDarkColors = AdminThemeColors( // another one for dark mode
 )
 // END OF GEMINI-ASSISTED CODE
 
-data class Profile(val id: String, val name: String, val role: String)
-data class PendingRemoval(val message: String, val onConfirm: () -> Unit)
-data class LogEntry(val heading: String, val body: String, val meta: String)
-
+/** # Admin Main Screen
+ *  Tabs: User Database and Campsites (browse and remove), Images (US 03.06.01, US 03.03.01),
+ *  Reviews (US 03.09.01, US 03.10.01) and Logs (US 03.08.01, US 03.12.01).
+ *  Conversation: https://claude.ai/share/cdf52d32-f73c-4fc2-b19e-b7015e307051
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
 fun AdminMainSearchScreen(
@@ -189,6 +184,33 @@ fun AdminMainSearchScreen(
     ) {
         // added by Gemini 11.24.26 / wrapping search/card screens + menu bar in a column
         Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, top = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Admin", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = colors.title)
+
+                Button(
+                    onClick = {
+                        appState.userID = null
+                        appState.role = ""
+                        navController.navigate(ADMIN_LOGIN_ROUTE) {
+                            popUpTo("AdminMainSearchScreen") { inclusive = true }
+                        }
+                    },
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.secondaryButton.copy(alpha = 0.3f),
+                        contentColor = colors.title
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    Text("Log out", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
             TopTabs(selected = selectedTop, onSelect = { selectedTop = it }, colors = colors)
 
             Box(modifier = Modifier.weight(1f)){
@@ -472,6 +494,12 @@ fun CampsiteCard(campsite: Campsite, onRemove: () -> Unit, colors: AdminThemeCol
     }
 }
 
+/** # Images Tab
+ *  Implementation of US 03.06.01 (browse uploaded images) and US 03.03.01 (remove images).
+ *  Shows a grid of the campsites that have an uploaded photo; Remove calls [onRemove].
+ *  Conversation: https://claude.ai/share/cdf52d32-f73c-4fc2-b19e-b7015e307051
+ */
+
 @Composable
 fun ImagesTab(
     campsites: List<Campsite>,
@@ -526,6 +554,12 @@ fun ImagesTab(
         }
     }
 }
+
+/** # Reviews Tab
+ *  Implementation of US 03.09.01 and US 03.10.01. Pick a campsite, then remove a single review's
+ *  rating (the text stays) or the whole review. "Remove rating" only appears when a rating exists.
+ *  Conversation: https://claude.ai/share/cdf52d32-f73c-4fc2-b19e-b7015e307051
+ */
 
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
@@ -614,7 +648,11 @@ fun ReviewsTab(
     }
 }
 
-// LogsTab made using claude.ai chat with this link: https://claude.ai/share/cdf52d32-f73c-4fc2-b19e-b7015e307051
+/** # Logs Tab
+ *  Implementation of US 03.08.01 (all notifications) and US 03.12.01 (owner-to-entrant messages),
+ *  switched with a Notifications / Messages toggle.
+ *  Conversation: https://claude.ai/share/cdf52d32-f73c-4fc2-b19e-b7015e307051
+ */
 @Composable
 fun LogsTab(
     notifications: List<LogEntry>,
