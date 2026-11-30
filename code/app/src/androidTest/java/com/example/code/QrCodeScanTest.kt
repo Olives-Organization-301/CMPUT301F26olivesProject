@@ -36,6 +36,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalDate
+import com.example.code.database.DatabaseCampsites
+import com.example.code.database.DatabaseChat
+import com.example.code.database.DatabaseEntrants
 
 /** Test Entrant QR Code Scanning
  * The suite checks generated QR codes, the owner's QR encoder, and a stored image fixture.

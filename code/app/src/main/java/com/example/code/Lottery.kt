@@ -32,6 +32,7 @@ import com.example.code.classes.ChatMessage
 import com.example.code.classes.Entrant
 import androidx.core.content.edit
 import kotlin.time.Duration.Companion.milliseconds
+import com.example.code.database.DatabaseEntrants
 
 // Kinds of chat messages
 // A Normal Chat Message
@@ -44,13 +45,23 @@ const val RESERVATION_CONFIRMED = "reservation_confirmed"
 const val RESERVATION_DECLINED = "reservation_declined"
 
 /** One result message per won location, or one loss when none were won.
- * @param campsite send notifications to campsite
- * @param now log in current time
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param campsite The drawn campsite (uses its waiting list and locationWinners)
+ * @param now      sentAt for the messages, in milliseconds (a win adds its location index,
+ *                 so several wins stay in location order)
  *
  * Used Opus 5.5 to implement notifications
  * Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
  * Prompt: "Can you implement lottery notifications?"
  * Date: Nov 22, 2026
+ *
+ * @return One LOTTERY_WON message per location each entrant won, or one LOTTERY_LOST
+ *         message for an entrant who won nothing
  */
 internal fun lotteryResultMessages(campsite: Campsite, now: Long): List<ChatMessage> =
     campsite.getWaitingList().distinct().flatMap { entrantID ->
@@ -67,6 +78,17 @@ internal fun lotteryResultMessages(campsite: Campsite, now: Long): List<ChatMess
         }
     }
 
+/**
+ * True once registration has closed and the lottery hasn't been drawn yet.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param now The current time, from [lotteryNow]
+ * @return True if the campsite's lottery should be drawn now
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 internal fun Campsite.isReadyToDraw(now: java.time.LocalDateTime): Boolean =
     getEndDate()?.let { !now.isBefore(it) } == true && !isLotteryDrawn()
@@ -74,12 +96,20 @@ internal fun Campsite.isReadyToDraw(now: java.time.LocalDateTime): Boolean =
 /**
  * Listing dates have no offset. Use Alberta's UTC−06:00 from November 2026 even on
  * devices whose time zone database still switches Edmonton back to UTC−07:00.
- * @param now today's date
  *
- * Used Opus 5.5 to implement notifications
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param now The moment to convert (defaults to right now)
+ *
+ * Used Opus 5.5 to implement notifications and the lottery
  * Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
  * Prompt: "Can you implement lottery notifications?"
  * Date: Nov 22, 2026
+ *
+ * @return [now] as a local date-time in Alberta time
  */
 @RequiresApi(Build.VERSION_CODES.O)
 internal fun lotteryNow(now: Instant = Instant.now()): LocalDateTime {
@@ -91,6 +121,17 @@ internal fun lotteryNow(now: Instant = Instant.now()): LocalDateTime {
     return LocalDateTime.ofInstant(now, zone)
 }
 
+/**
+ * A clock for screens that show whether registration is open: holds [lotteryNow] and
+ * updates it every second, so the screen changes the moment registration opens or closes.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @return State holding the current Alberta time
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
 internal fun registrationClock() = produceState(lotteryNow()) {
@@ -100,6 +141,16 @@ internal fun registrationClock() = produceState(lotteryNow()) {
     }
 }
 
+/**
+ * Result of trying to join a waitlist (also used as the registration state):
+ * JOINED = allowed / joined, FULL = the waitlist cap is reached, NOT_OPEN = registration
+ * hasn't started, CLOSED = registration ended or the lottery was drawn, FAILED = a database error.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ */
 internal enum class WaitlistJoinResult { JOINED, FULL, NOT_OPEN, CLOSED, FAILED }
 
 /**
@@ -107,10 +158,16 @@ internal enum class WaitlistJoinResult { JOINED, FULL, NOT_OPEN, CLOSED, FAILED 
  * Both listing types use this check for the entry UI and the join transaction.
  * See [SharedLotteryRepository] for the original Codex prompts.
  *
- * @param start start date
- * @param end end date
- * @param drawn boolean if drawn
- * @param now today's date
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param start When registration opens (null = open from the start)
+ * @param end   When registration closes (null = never closes)
+ * @param drawn True if the lottery has already been drawn
+ * @param now   The current time, from [lotteryNow]
+ * @return JOINED if registration is open, NOT_OPEN before it opens, CLOSED after it closes or once drawn
  */
 @RequiresApi(Build.VERSION_CODES.O)
 internal fun registrationGate(
@@ -130,12 +187,16 @@ internal fun registrationGate(
  * lottery starts, see moveToActiveLotteryIfStarted). Still closed once the end date passes or
  * the lottery is drawn. Keep using [registrationGate] for "has the lottery started?" checks.
  *
- * @param start start date
- * @param end end date
- * @param drawn boolean if drawn
- * @param now today's date
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  *
- *
+ * @param start When registration opens (joining before this is still allowed)
+ * @param end   When registration closes (null = never closes)
+ * @param drawn True if the lottery has already been drawn
+ * @param now   The current time, from [lotteryNow]
+ * @return JOINED if the entrant can join or leave now, otherwise CLOSED
  */
 @RequiresApi(Build.VERSION_CODES.O)
 internal fun waitlistGate(
@@ -146,11 +207,39 @@ internal fun waitlistGate(
 ): WaitlistJoinResult = registrationGate(start, end, drawn, now)
     .let { if (it == WaitlistJoinResult.NOT_OPEN) WaitlistJoinResult.JOINED else it }
 
+/**
+ * Whether [entrantID] can join this campsite's waitlist right now (checks the dates,
+ * whether it was drawn, and the waitlist cap).
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param entrantID The entrant who wants to join
+ * @param now       The current time, from [lotteryNow]
+ * @return JOINED if they can join (or are already on it), otherwise why not
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 internal fun Campsite.waitlistJoinResult(entrantID: String, now: LocalDateTime): WaitlistJoinResult =
     waitlistAdmission(waitlistGate(getStartDate(), getEndDate(), isLotteryDrawn(), now),
         getWaitingList(), waitlistCapacity, entrantID)
 
+/**
+ * Applies the waitlist cap on top of a registration check. Someone already on the list
+ * always passes, so they aren't locked out when it's full.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param gate      Result of [waitlistGate] / [registrationGate]
+ * @param entrants  Who's on the waitlist now
+ * @param capacity  The waitlist cap, or null for no cap
+ * @param entrantID The entrant who wants to join
+ * @return [gate] if it isn't JOINED, FULL if the cap is reached, otherwise JOINED
+ */
 internal fun waitlistAdmission(
     gate: WaitlistJoinResult,
     entrants: List<String>,
@@ -163,6 +252,22 @@ internal fun waitlistAdmission(
     else -> WaitlistJoinResult.JOINED
 }
 
+/**
+ * Whether the owner may change this campsite's lottery dates and cap. Not allowed once it's
+ * drawn or registration has closed. Once anyone has joined, the start date can't move, and
+ * the cap can't drop below the number of people already on the waitlist.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param start    New registration start
+ * @param end      New registration end (must be after [start] and in the future)
+ * @param capacity New waitlist cap, or null for no cap (must be at least 1)
+ * @param now      The current time, from [lotteryNow]
+ * @return True if the change is allowed
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 internal fun Campsite.canEditLottery(start: LocalDateTime, end: LocalDateTime, capacity: Int?, now: LocalDateTime): Boolean =
     !isLotteryDrawn() && getEndDate()?.let { now.isBefore(it) } != false &&
@@ -181,6 +286,15 @@ internal fun Campsite.canEditLottery(start: LocalDateTime, end: LocalDateTime, c
  * Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
  * Prompt: "Can you implement reservation notifications?"
  * Date: Nov 22, 2026
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param messages      One conversation's messages
+ * @param locationIndex The location (0 = location 1)
+ * @return RESERVATION_CONFIRMED, RESERVATION_DECLINED, or null if they haven't decided
  */
 fun reservationStatus(messages: List<ChatMessage>, locationIndex: Int): String? =
     latestReservation(messages, locationIndex)?.type
@@ -191,6 +305,15 @@ fun reservationStatus(messages: List<ChatMessage>, locationIndex: Int): String? 
  * Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
  * Prompt: "Can you implement lottery notifications?"
  * Date: Nov 22, 2026
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param campsite      The campsite
+ * @param locationIndex The location (0 = location 1)
+ * @return The location's display name
  */
 fun locationName(campsite: Campsite, locationIndex: Int): String =
     campsite.getCoordinates().getOrNull(locationIndex)?.getLocationText()?.ifBlank { null }
@@ -201,6 +324,15 @@ fun locationName(campsite: Campsite, locationIndex: Int): String =
  * Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
  * Prompt: "Can you implement lottery notifications?"
  * Date: Nov 22, 2026
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param messages      One conversation's messages
+ * @param locationIndex The location (0 = location 1)
+ * @return The newest confirm/decline message for that location, or null if there is none
  */
 internal fun latestReservation(messages: List<ChatMessage>, locationIndex: Int): ChatMessage? =
     messages.filter {
@@ -209,10 +341,19 @@ internal fun latestReservation(messages: List<ChatMessage>, locationIndex: Int):
     }.maxByOrNull { it.sentAt }
 
 /**
+ * The stay dates saved on a reservation message, as dates. Dates that can't be read are skipped.
+ *
  * Used Opus 5.5 to implement notifications
  * Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
  * Prompt: "Can you implement lottery notifications?"
  * Date: Nov 22, 2026
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @return The parsed stay dates (empty if the message has none)
  */
 @RequiresApi(Build.VERSION_CODES.O)
 internal fun ChatMessage.reservationDates(): List<LocalDate> =
@@ -220,6 +361,19 @@ internal fun ChatMessage.reservationDates(): List<LocalDate> =
         try { LocalDate.parse(date) } catch (_: DateTimeParseException) { null }
     }
 
+/**
+ * True once every confirmed location in this conversation has all of its stay dates in the
+ * past, so the campsite can move from Reserved to Past Campsites.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param messages One conversation's messages
+ * @param today    Today's date
+ * @return False if nothing is confirmed, or any stay date is today or later (or unreadable)
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 internal fun reservationHasEnded(messages: List<ChatMessage>, today: LocalDate): Boolean {
     val confirmed = messages.filter { it.locationIndex >= 0 }
@@ -236,6 +390,16 @@ internal fun reservationHasEnded(messages: List<ChatMessage>, today: LocalDate):
  * Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
  * Prompt: "Can you implement lottery notifications?"
  * Date: Nov 22, 2026
+ *
+ * Every 30 seconds, moves each finished reservation from Reserved to Past Campsites with
+ * [DatabaseEntrants.archiveReservation]. Does nothing unless an entrant is logged in.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param appState The app state (the logged-in entrant and their messages)
  */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
@@ -263,10 +427,27 @@ internal fun ReservationHistoryEffect(appState: AppState) {
 
 
 /**
+ * Reserves the chosen dates at one won location: builds the RESERVATION_CONFIRMED message
+ * and saves it with [DatabaseEntrants.confirmStay], which also moves the campsite to
+ * Reserved Campsites.
+ *
  * Used Opus 5.5 to implement notifications
  * Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
  * Prompt: "Can you implement lottery notifications?"
  * Date: Nov 22, 2026
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param appState          The app state
+ * @param campsite          The campsite being reserved
+ * @param entrant           The entrant reserving
+ * @param locationIndex     The location they won (0 = location 1)
+ * @param dates             The days they picked (duplicates are dropped, stored in order)
+ * @param acknowledgedRules The campsite rules they agreed to
+ * @param onComplete        Called with true if the reservation was saved
  */
 @RequiresApi(Build.VERSION_CODES.O)
 fun confirmReservation(
@@ -296,6 +477,17 @@ fun confirmReservation(
  * Convo: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
  * Prompt: "Can you implement lottery notifications?"
  * Date: Nov 22, 2026
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param appState      The app state
+ * @param campsite      The campsite
+ * @param entrant       The entrant, or null if not loaded (then only the message is sent)
+ * @param entrantID     The entrant's ID
+ * @param locationIndex The location they declined (0 = location 1)
  */
 fun declineReservation(
     appState: AppState,
@@ -346,6 +538,17 @@ fun declineReservation(
  * The caller supplies messages read from Firestore's server, then commits these messages and
  * the entrant's Reserved Campsites update in one transaction. [campsite] is optional because
  * the location name can fall back to the confirmed message while the listing is loading.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param messages One conversation's messages, read from the server
+ * @param campsite The campsite, or null if it isn't loaded yet
+ * @param now      The earliest sentAt to use (always after the newest existing message)
+ * @return One RESERVATION_DECLINED (cancellation) message per confirmed location, with
+ *         blank IDs; empty if nothing is confirmed
  */
 internal fun reservationCancellationMessages(
     messages: List<ChatMessage>,
@@ -374,6 +577,23 @@ internal fun reservationCancellationMessages(
         }
 }
 
+/**
+ * Builds an automated message from [campsite] to an entrant (shown as coming from the
+ * campsite, not a person).
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param campsite      The campsite sending it
+ * @param entrantID     The entrant receiving it
+ * @param type          LOTTERY_WON, LOTTERY_LOST, RESERVATION_CONFIRMED or RESERVATION_DECLINED
+ * @param locationIndex The location it's about (0 = location 1), or -1 for none
+ * @param sentAt        When it was sent, in milliseconds
+ * @param text          The message text
+ * @return The message (its ID is filled in when it's saved)
+ */
 private fun lotteryMessage(
     campsite: Campsite,
     entrantID: String,
@@ -435,7 +655,12 @@ private const val KEY_HANDLED = "handled_message_ids"
  * Conversation: https://claude.ai/share/9c41f27c-83b1-4829-a2cc-41cecd741c16
  * Date: Nov 23, 2026
  *
- * @param appState make lottery channel for ap state
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param appState The app state (who's logged in, and the chat messages to watch)
  */
 @Composable
 fun LotteryNotificationEffect(appState: AppState) {
@@ -455,8 +680,13 @@ fun LotteryNotificationEffect(appState: AppState) {
  * Conversation: https://claude.ai/share/9c41f27c-83b1-4829-a2cc-41cecd741c16
  * Date: Nov 23, 2026
  *
- * @param context phone context handles notifications
- * @param appState find entrants
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param context  Context used to post the notifications and read SharedPreferences
+ * @param appState The app state (the logged-in entrant and their messages)
  */
 fun notifyLotteryResults(context: Context, appState: AppState) {
     val userID = appState.userID ?: return
@@ -489,7 +719,13 @@ fun notifyLotteryResults(context: Context, appState: AppState) {
  * Conversation: https://claude.ai/share/9c41f27c-83b1-4829-a2cc-41cecd741c16
  * Date: Nov 23, 2026
  *
- * @param appState formulate lottery results to app state
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param appState The app state (the logged-in user and the chat messages)
+ * @return The automated lottery and reservation messages sent to that entrant
  */
 private fun lotteryResultsFor(appState: AppState): List<ChatMessage> {
     val userID = appState.userID ?: return emptyList()
@@ -506,7 +742,14 @@ private fun lotteryResultsFor(appState: AppState): List<ChatMessage> {
  * Model: Opus 5.5
  * Conversation: https://claude.ai/share/9c41f27c-83b1-4829-a2cc-41cecd741c16
  * Date: Nov 23, 2026
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
  * @param context App Context
+ * @return True if notifications are allowed (and, on Android 13+, the permission was granted)
  */
 fun hasNotificationPermission(context: Context): Boolean {
     // Check if they have notifications
@@ -525,9 +768,16 @@ fun hasNotificationPermission(context: Context): Boolean {
  * Date: Nov 23, 2026
  *  Android 13+: shows the system "Allow notifications?" prompt through [launcher].
  *  Older Android (or the prompt was already declined): opens this app's notification settings.
- *  @param Contexr App context
- *  @param launcher from rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission())
- *  @param alreadyAsked ask user again
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ *  @param context      App context
+ *  @param launcher     from rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission())
+ *  @param alreadyAsked True if the system prompt was already shown; opens the app's
+ *                      notification settings instead of asking again
  */
 fun requestNotificationPermission(
     context: Context,

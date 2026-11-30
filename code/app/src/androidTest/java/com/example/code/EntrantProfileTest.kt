@@ -33,6 +33,9 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import com.example.code.database.DatabaseCampsites
+import com.example.code.database.DatabaseChat
+import com.example.code.database.DatabaseEntrants
 
 /** Test Entrant Profile Screen
  * Uses MockK in order to Simulate the database without adding actual Data.

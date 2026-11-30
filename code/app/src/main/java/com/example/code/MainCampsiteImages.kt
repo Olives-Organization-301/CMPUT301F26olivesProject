@@ -41,6 +41,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.core.graphics.scale
+import com.example.code.classes.PhotoPicker
 
 internal fun Campsite?.thumbnailPhoto(): String? =
     this?.getThumbnailImage()?.takeIf { it.isNotBlank() } ?: this?.getDetailsImage()
@@ -56,6 +57,7 @@ private const val MaxPhotoBytes = 256 * 1024
  * Date: Nov 20, 2026
  * Adding Image, extra widgets and other stuff comes here
  * Conversation: https://claude.ai/share/e282e67a-f3db-4225-b23d-1cadc614a63f
+ * Model: Opus 5.5
  *
  * @param resolver Image Source
  * @param uri
@@ -173,12 +175,6 @@ internal fun rememberPhotoPicker(onPhoto: (String) -> Unit): PhotoPicker {
         }
     )
 }
-
-internal data class PhotoPicker(
-    val processing: Boolean,
-    val takePhoto: () -> Unit,
-    val choosePhoto: () -> Unit
-)
 
 // Slightly desaturated (1 = original colours, 0 = greyscale)
 // Desaturate value

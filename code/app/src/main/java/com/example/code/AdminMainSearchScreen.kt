@@ -67,6 +67,11 @@ import androidx.compose.foundation.rememberScrollState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.example.code.classes.AdminThemeColors
+import com.example.code.classes.LogEntry
+import com.example.code.classes.PendingRemoval
+import com.example.code.classes.Profile
+import com.example.code.database.DatabaseCampsites
 
 /*
 the following admin theme colors code (light and dark) was
@@ -78,17 +83,6 @@ PROMPT: bring it visually into line with the "fancy" theming
 of the main login screen. Only modify code in a way that
 changes the visual output
  */
-data class AdminThemeColors( // data class that stores the colors
-    val gradient: List<Color>,
-    val title: Color,
-    val subtitle: Color,
-    val footer: Color,
-    val primaryButton: Color,
-    val primaryText: Color,
-    val secondaryButton: Color,
-    val secondaryText: Color
-)
-
 private val AdminLightColors = AdminThemeColors( // creating specific palette for light mode
     gradient = listOf(Color(0xFFFFF8EE), Color(0xFFFDE8CB)),
     title = Color(0xFF2B1B17),
@@ -111,10 +105,6 @@ private val AdminDarkColors = AdminThemeColors( // another one for dark mode
     secondaryText = Color(0xFF1A1A1A)
 )
 // END OF GEMINI-ASSISTED CODE
-
-data class Profile(val id: String, val name: String, val role: String)
-data class PendingRemoval(val message: String, val onConfirm: () -> Unit)
-data class LogEntry(val heading: String, val body: String, val meta: String)
 
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable

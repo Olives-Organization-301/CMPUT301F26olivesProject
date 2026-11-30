@@ -30,6 +30,9 @@ import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
+import com.example.code.database.DatabaseCampsites
+import com.example.code.classes.SharedLottery
+import com.example.code.classes.LotteryDrawTarget
 
 /**
  * Prompts: "work on 2.04.08" and "make all test cases for this, stress test it to
