@@ -1,6 +1,6 @@
 /**
  * Campsite owner account entry screen.
- *
+ *This documentation was made by Codex, OpenAI, on November 28, 2026. Prompt: Please write the proper documentation for the campsite owner screens.
  * [CampsiteOwnerLoginScreen] Provides email-based login and owner registration.
  * Registration supports US 02.01.01 (register a campsite owner); after successful
  * entry, the owner can continue to campsite registration and management on the
