@@ -1,5 +1,6 @@
 /**
  * Campsite owner screens and workflows.
+ * *This documentation was made by Codex, OpenAI, on November 28, 2026. Prompt: Please write the proper documentation for the campsite owner screens.
  *
  * [CampsiteOwnerLoginScreen]    Owner sign-up and login. Supports US 02.01.01.
  * [CampsiteOwnerMainScreen]     Owner campsite dashboard and management actions:

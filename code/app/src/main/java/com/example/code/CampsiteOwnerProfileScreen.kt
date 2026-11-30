@@ -1,5 +1,6 @@
 /**
  * Campsite owner profile screens.
+ * *This documentation was made by Codex, OpenAI, on November 28, 2026. Prompt: Please write the proper documentation for the campsite owner screens.
  *
  * [CampsiteOwnerProfileScreen]      Displays the signed-in owner's profile and profile
  *                                   management actions.
