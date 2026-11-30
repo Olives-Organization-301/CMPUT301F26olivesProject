@@ -26,10 +26,27 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.random.Random
 
+/**
+ * A lottery that is due to be drawn (or still has results to deliver).
+ *
+ * @property id     The campsite ID (solo lottery) or shared lottery ID
+ * @property shared True for a shared lottery ("lotteries" collection), false for one campsite
+ */
 internal data class LotteryDrawTarget(val id: String, val shared: Boolean)
 
 /** All participating owners may process a shared draw; entrants may process one they entered.
  * Codex prompts: "work on 2.04.08" and "check it correct if it works properly we are going to present with all devices online".
+ *
+ * Finds the lotteries this user should help draw: ones whose registration has closed but
+ * aren't drawn yet, or ones that were drawn but whose results haven't all been delivered.
+ *
+ * @param userID    The logged-in user
+ * @param owner     True if they're a campsite owner (owners process their own listings,
+ *                  entrants process lotteries they entered)
+ * @param now       The current time, from [lotteryNow]
+ * @param campsites Every loaded campsite
+ * @param lotteries Every loaded shared lottery
+ * @return The solo targets first, then the shared ones
  */
 @RequiresApi(Build.VERSION_CODES.O)
 internal fun dueLotteryTargets(
@@ -50,7 +67,15 @@ internal fun dueLotteryTargets(
     return solo + shared
 }
 
-/** US 02.05.01. Codex prompt: "work on it so that it does not need to have a paid plan, just something that works" */
+/** US 02.05.01. Codex prompt: "work on it so that it does not need to have a paid plan, just something that works"
+ *
+ * While the app is in the foreground, checks every 15 seconds for lotteries that are due
+ * (see [dueLotteryTargets]) and draws them / delivers their results. A failed target is
+ * logged and retried on the next check. Does nothing unless an owner or entrant is logged in.
+ *
+ * @param appState  The app state (the logged-in user and the loaded listings)
+ * @param lifecycle The screen's lifecycle; checks pause while the app is in the background
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
 internal fun ForegroundLotteryDrawEffect(appState: AppState, lifecycle: Lifecycle) {
@@ -79,12 +104,29 @@ internal fun ForegroundLotteryDrawEffect(appState: AppState, lifecycle: Lifecycl
     }
 }
 
+/**
+ * Picks this shared lottery's winners at random from its entrants.
+ *
+ * @param now    The current time, from [lotteryNow]
+ * @param random Source of randomness (tests can pass a seeded one)
+ * @return Up to winnerCount winners, or null if it's already drawn or registration hasn't closed
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 internal fun SharedLottery.drawWinners(now: LocalDateTime, random: Random = Random.Default): List<String>? {
     if (drawn || now.isBefore(closes)) return null
     return entrants.distinct().shuffled(random).take(winnerCount.coerceAtLeast(0))
 }
 
+/**
+ * Builds the automated result message for every entrant of a shared lottery.
+ *
+ * @param lottery  The shared lottery
+ * @param name     The lottery's display name (shown as the sender)
+ * @param entrants Everyone who entered
+ * @param winners  Who won
+ * @param drawnAt  When it was drawn, in milliseconds (used as every message's sentAt)
+ * @return One LOTTERY_WON or LOTTERY_LOST message per entrant, sent from its anchor campsite
+ */
 internal fun sharedLotteryMessages(
     lottery: SharedLottery,
     name: String,
@@ -106,7 +148,13 @@ internal fun sharedLotteryMessages(
     }
 }
 
-/** Stable across devices and compatible with result IDs from the earlier Cloud Function. */
+/** Stable across devices and compatible with result IDs from the earlier Cloud Function.
+ *
+ * @param message The result message
+ * @param drawnAt When the lottery was drawn, in milliseconds
+ * @return "lottery-" + a SHA-256 hash of the listing, draw time, entrant and location, so
+ *         every device builds the same ID for the same result
+ */
 internal fun lotteryResultMessageID(message: ChatMessage, drawnAt: Long): String {
     val listing = message.lotteryID.takeIf { it.isNotBlank() }?.let { "shared/$it" } ?: message.campsiteID
     val key = JSONArray(listOf(listing, drawnAt, message.entrantID, message.locationIndex))
@@ -119,6 +167,11 @@ internal fun lotteryResultMessageID(message: ChatMessage, drawnAt: Long): String
  * Uses Firestore transactions and the existing result outbox. Every client rechecks the
  * live listing at close. A committed draw survives a restart, and stable message IDs
  * allow delivery to resume without sending duplicate results.
+ *
+ * @param db            The Firestore instance
+ * @param parseCampsite Turns a campsite document into a [Campsite] (the Boolean says whether
+ *                      one-time legacy fixes may be written; always false here)
+ * @param parseShared   Turns a "lotteries" document into a [SharedLottery]
  */
 @RequiresApi(Build.VERSION_CODES.O)
 internal class LotteryDrawRepository(
@@ -126,8 +179,28 @@ internal class LotteryDrawRepository(
     private val parseCampsite: (DocumentSnapshot, Boolean) -> Campsite?,
     private val parseShared: (DocumentSnapshot) -> SharedLottery?,
 ) {
+    /**
+     * Result messages waiting to be delivered for one draw.
+     *
+     * @property drawnAt  When the lottery was drawn, in milliseconds
+     * @property messages The result messages to deliver
+     */
     private data class Delivery(val drawnAt: Long, val messages: List<ChatMessage>)
 
+    /**
+     * Draws one lottery (if it's due) and delivers its results.
+     * 1. A transaction re-reads the listing. If it was already drawn but its results are still
+     *    pending, the same results are rebuilt from the saved winners; otherwise it draws now and
+     *    saves the winners, the entrant list, and lotteryNotificationsPending.
+     * 2. Messages are written in batches of 40 with stable IDs, so a retry never duplicates them.
+     * 3. Once everything is delivered, lotteryNotificationsPending is cleared.
+     * Several devices can run this at once safely; only one draw is ever committed.
+     *
+     * @param target The lottery to process
+     * @param userID The logged-in user (must be its owner or one of its entrants)
+     * @param owner  True if the user is a campsite owner
+     * @throws Exception if a transaction fails (the caller retries later)
+     */
     suspend fun process(target: LotteryDrawTarget, userID: String, owner: Boolean) {
         val ref = db.collection(if (target.shared) "lotteries" else "campsites").document(target.id)
         val delivery = db.runTransaction { tx ->
@@ -197,6 +270,16 @@ internal class LotteryDrawRepository(
         }.awaitDraw()
     }
 
+    /**
+     * Writes one batch of result messages, as long as this draw's results are still pending.
+     * For shared lotteries, losers also have the anchor campsite removed from their Active
+     * Campsites and Waiting List.
+     *
+     * @param ref     The lottery's document (campsite or shared lottery)
+     * @param drawnAt When it was drawn, in milliseconds
+     * @param batch   The messages to write (at most 40)
+     * @return False if the draw is no longer pending (already delivered by someone else)
+     */
     private suspend fun deliverBatch(ref: DocumentReference, drawnAt: Long, batch: List<ChatMessage>): Boolean =
         db.runTransaction { tx ->
             if (!tx.get(ref).pendingDraw(drawnAt)) return@runTransaction false
@@ -216,16 +299,44 @@ internal class LotteryDrawRepository(
             true
         }.awaitDraw()
 
+    /**
+     * True if this listing still has undelivered results for the draw at [drawnAt].
+     *
+     * @param drawnAt When the draw happened, in milliseconds
+     */
     private fun DocumentSnapshot.pendingDraw(drawnAt: Long) =
         getBoolean("lotteryNotificationsPending") == true && (get("lotteryDrawnAt") as? Number)?.toLong() == drawnAt
 
+    /**
+     * Reads a list of entrant IDs from this document.
+     *
+     * @param field The field name, e.g. "lotteryDrawEntrants"
+     * @return The IDs (empty if the field is missing)
+     */
     private fun DocumentSnapshot.entrantIDs(field: String) =
         (get(field) as? List<*>)?.filterIsInstance<String>().orEmpty()
 
+    /**
+     * Whether this user may process the lottery: its owner, or one of its entrants (including
+     * the entrant list saved when it was drawn).
+     *
+     * @param userID   The logged-in user
+     * @param owner    True if the user is a campsite owner
+     * @param ownerID  The listing's owner
+     * @param entrants The current entrants
+     * @param frozen   The entrants saved at draw time
+     * @return True if they're allowed
+     */
     private fun authorized(userID: String, owner: Boolean, ownerID: String, entrants: List<String>, frozen: List<String>) =
         if (owner) userID == ownerID else userID in entrants || userID in frozen
 }
 
+/**
+ * Suspends until this Firebase Task finishes.
+ *
+ * @return The Task's result
+ * @throws Exception the Task's error if it failed
+ */
 private suspend fun <T> Task<T>.awaitDraw(): T = suspendCancellableCoroutine { continuation ->
     addOnCompleteListener { result ->
         if (result.isSuccessful) continuation.resume(result.result)

@@ -36,6 +36,11 @@ import com.google.firebase.firestore.firestore
 
 /** Leftover Screen that was meant to be notifications-only message
  *  merged into EntrantMessagesScreen so that handles notifications and messages now
+ *  Lists the alerts sent to the signed-in Firebase user, with an Opt In / Opt Out button (it only
+ *  flips the button for now; the Firestore update is commented out) and a ✕ to go back.
+ *
+ *  @param navController used to go back (the ✕ pops the back stack)
+ *  @param appState current app state; supplies the alerts to show
  */
 @Composable
 fun EntrantAlertsScreen(navController: NavController, appState: AppState){
@@ -88,6 +93,11 @@ fun EntrantAlertsScreen(navController: NavController, appState: AppState){
     }
 }
 
+/** One alert in the list: its title in large text with the body underneath
+ *
+ *  @param name the alert's title
+ *  @param body the alert's message
+ */
 @Composable
 fun AlertRow(
     name: String,

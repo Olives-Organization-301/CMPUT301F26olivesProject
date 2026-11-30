@@ -7,6 +7,8 @@ import com.google.firebase.firestore.firestore
 import com.google.firebase.firestore.SetOptions
 
 /** Database used to let campsite owners persist in the database
+ *
+ * The "CampsiteOwners" collection is mirrored into [campsiteOwners] by a snapshot listener.
  */
 class DatabaseCampsiteOwners {
     private val db = Firebase.firestore
@@ -33,6 +35,11 @@ class DatabaseCampsiteOwners {
         }
     }
 
+    /**
+     * Reads every campsite owner from Firestore once and replaces the local list with them.
+     *
+     * @param onResult Called with every owner (empty if the read failed)
+     */
     fun fetchAllOwners(onResult: (List<CampsiteOwner>) -> Unit) {
         campsiteOwnersRef.get()
             .addOnSuccessListener { snapshot ->
@@ -50,6 +57,12 @@ class DatabaseCampsiteOwners {
             }
     }
 
+    /**
+     * Adds an owner to the local list (if they aren't already in it) and saves them to Firestore,
+     * using their user ID as the document ID.
+     *
+     * @param campsiteOwner The owner to add
+     */
     fun addCampsiteOwner(campsiteOwner: CampsiteOwner) {
         if (!_campsiteOwners.any { it.getUserID() == campsiteOwner.getUserID() }) {
             _campsiteOwners.add(campsiteOwner)
@@ -57,6 +70,12 @@ class DatabaseCampsiteOwners {
         campsiteOwnersRef.document(campsiteOwner.getUserID()).set(campsiteOwner)
     }
 
+    /**
+     * Saves an owner's changes. Uses a merge, so fields that aren't on the object
+     * (e.g. defaultCampsiteRules) are kept.
+     *
+     * @param owner The owner with their updated fields
+     */
     fun updateCampsiteOwner(owner: CampsiteOwner) {
         val index = _campsiteOwners.indexOfFirst { it.getUserID() == owner.getUserID() }
         if (index != -1) {
@@ -65,6 +84,12 @@ class DatabaseCampsiteOwners {
         campsiteOwnersRef.document(owner.getUserID()).set(owner, SetOptions.merge())
     }
 
+    /**
+     * Changes an owner's username, both locally and in Firestore (merged, other fields are kept).
+     *
+     * @param campsiteOwner The owner to rename (its username is changed in place)
+     * @param newUsername   The new username
+     */
     fun updateCampsiteOwnerUsername(campsiteOwner: CampsiteOwner, newUsername: String) {
         campsiteOwner.username = newUsername
         val index = _campsiteOwners.indexOfFirst { it.getUserID() == campsiteOwner.getUserID() }
@@ -74,18 +99,36 @@ class DatabaseCampsiteOwners {
         campsiteOwnersRef.document(campsiteOwner.getUserID()).set(campsiteOwner, SetOptions.merge())
     }
 
+    /**
+     * Removes an owner from the local list and deletes their Firestore document.
+     * Their campsites and images are not deleted here.
+     *
+     * @param campsiteOwner The owner to delete (matched by user ID)
+     */
     fun deleteCampsiteOwner(campsiteOwner: CampsiteOwner) {
         _campsiteOwners.removeAll { it.getUserID() == campsiteOwner.getUserID() }
         campsiteOwnersRef.document(campsiteOwner.getUserID()).delete()
     }
 
-    /** Loads the template saved by this owner's last successful campsite creation. */
+    /** Loads the template saved by this owner's last successful campsite creation.
+     *
+     * @param ownerID The owner's user ID
+     * @return A Task with the owner's saved rules (empty if they have none)
+     */
     fun getDefaultCampsiteRules(ownerID: String) =
         campsiteOwnersRef.document(ownerID).get().continueWith { result ->
             (result.result.get("defaultCampsiteRules") as? List<*>)?.filterIsInstance<String>().orEmpty()
         }
 
     // Search for campsite owner by document ID
+    /**
+     * Looks up one owner by ID, then attaches their latest profile picture from the "images"
+     * collection (images tied to a campsite are skipped). If the image lookup fails, the owner
+     * is still returned, just without a picture.
+     *
+     * @param ownerID  The owner's user ID (their Firestore document ID)
+     * @param onResult Called with the owner, or null if they don't exist or the read failed
+     */
     fun searchCampsiteOwner(ownerID: String, onResult: (CampsiteOwner?) -> Unit) {
         campsiteOwnersRef.document(ownerID).get()
             .addOnSuccessListener { doc ->
@@ -122,6 +165,14 @@ class DatabaseCampsiteOwners {
             }
     }
 
+    /**
+     * Looks up an owner by email (used for logging in). The comparison ignores case and spaces,
+     * and also checks the older "Email" field. A match is then fully loaded with
+     * [searchCampsiteOwner] so it includes their profile picture.
+     *
+     * @param email    The email to search for
+     * @param onResult Called with the matching owner, or null if none matches or the read failed
+     */
     fun searchCampsiteOwnerByEmail(email: String, onResult: (CampsiteOwner?) -> Unit) {
         val cleanEmail = email.trim().lowercase()
         campsiteOwnersRef.get()

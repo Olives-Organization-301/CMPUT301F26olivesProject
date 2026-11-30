@@ -74,9 +74,11 @@ import java.util.Locale
  * Prompt: "Make a message board for me"
  * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
  *
- *  @param navController control screen switching
- *  @param appState app state
- *  @param initialCampsiteID which campsite Entrant is talking to
+ *  @param navController used to leave the screen (the ✕ on the list, or Back from a chat that
+ *         was opened directly)
+ *  @param appState current app state; supplies the signed-in entrant and the chat messages
+ *  @param initialCampsiteID campsite whose chat opens straight away (e.g. from a campsite's chat
+ *         button), or null to start on the conversation list
  */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
@@ -157,9 +159,9 @@ fun EntrantMessagesScreen(
  * Model: Opus 5.5
  * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
  *
- * @param campsiteID Campsite
- * @param campsiteName campsite name
- * @param latest
+ * @param campsiteID ID of the campsite the conversation is with
+ * @param campsiteName campsite name shown in the row
+ * @param latest the conversation's most recent message, or null if nobody has messaged yet
  */
 private data class ConversationSummary(
     val campsiteID: String,
@@ -167,7 +169,12 @@ private data class ConversationSummary(
     val latest: ChatMessage?
 )
 
-/** The list of conversations: campsite name and its latest message */
+/** The list of conversations: campsite name and its latest message
+ *
+ *  @param conversations conversations to list, in the order they're shown
+ *  @param onOpen called with a campsite's ID when its conversation is tapped
+ *  @param onClose called when the ✕ is pressed, to leave the Messages screen
+ */
 @Composable
 private fun ConversationList(
     conversations: List<ConversationSummary>,
@@ -239,7 +246,17 @@ private fun ConversationList(
     }
 }
 
-/** One conversation with a campsite, plus a text box to reply */
+/** One conversation with a campsite, plus a text box to reply. A "You won" lottery message gets
+ *  a Select Dates button that opens [ReserveDatesDialog]; confirming the dates shows the
+ *  campsite's rules ([CampsiteRulesDialog]) before the reservation is saved.
+ *
+ *  @param appState current app state; used to send messages and save reservations
+ *  @param campsiteID campsite this conversation is with
+ *  @param entrantID signed-in entrant's ID
+ *  @param entrant signed-in entrant, or null while it loads; reserving dates needs it
+ *  @param messages the conversation's messages, oldest first
+ *  @param onBack called when ‹ Back is pressed
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
 private fun ChatThread(
@@ -458,6 +475,10 @@ private fun ChatThread(
 
 /** Moves [campsiteID] into [entrant]'s Reserved Campsites list (from Active Campsites or the
  *  Waiting List, or just adds it if it's on neither). Does nothing if it's already reserved.
+ *
+ *  @param appState current app state; used to save the entrant's lists
+ *  @param entrant entrant whose lists are updated
+ *  @param campsiteID campsite to mark as reserved
  */
 fun reserveCampsite(appState: AppState, entrant: Entrant, campsiteID: String) {
     val lists = entrant.getCampsiteLists()
@@ -473,7 +494,11 @@ fun reserveCampsite(appState: AppState, entrant: Entrant, campsiteID: String) {
 
 /** One chat bubble. The campsite's messages (owner or automated) are on the left,
  *  the entrant's own on the right. Automated messages are labelled.
- *  @param actions: optional buttons under the message (e.g. Select Dates)
+ *
+ *  @param message the message to show
+ *  @param campsiteName shown as the sender of the campsite's messages ("Campsite" if blank)
+ *  @param timeText when the message was sent, already formatted (e.g. "Nov 20, 3:15 PM")
+ *  @param actions optional buttons under the message (e.g. Select Dates)
  */
 @Composable
 private fun ChatBubble(
@@ -519,6 +544,18 @@ private fun ChatBubble(
  *  Only the campsite's available days (light-blue band) can be picked.
  *  Under the calendar: "Decline reservation" and "Confirm reservation" (needs at least one day).
  *  The ✕ (or tapping outside the popup / the back button) closes it without deciding.
+ *
+ *  @param campsite campsite whose available dates are shown
+ *  @param title dialog title
+ *  @param initiallySelected days already picked (e.g. from an earlier reservation)
+ *  @param onDismiss called when the dialog is closed without deciding
+ *  @param onConfirm called with the selected days, sorted, when Confirm reservation is pressed
+ *  @param onDecline called when Decline reservation is pressed
+ *  @param saving true while the reservation is being saved; disables both buttons
+ *  @param saveFailed true to show "Could not save your reservation. Try again."
+ *  @param unavailableDays days that can't be picked even though the campsite is open (e.g. days
+ *         already booked by someone else in a shared lottery)
+ *  @param earliestDate days before this can't be picked, or null for no limit
  */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
@@ -607,6 +644,15 @@ fun ReserveDatesDialog(
 /** Same month calendar as AvailableDatesCalendar (CampsiteDetails), but available days can be
  *  tapped to select them. Selected days get a filled circle.
  *  Each day has the test tag "reserveDay_<yyyy-MM-dd>".
+ *
+ *  @param ranges available date ranges as start/end pairs
+ *  @param selected days currently selected
+ *  @param onToggle called with a day when it's tapped, to select or unselect it
+ *  @param modifier modifier applied to the calendar's outer column
+ *  @param initialMonth month shown first; defaults to the month of the earliest range, or the
+ *         current month if there are none
+ *  @param unavailableDays days that can't be tapped even though they're in [ranges]
+ *  @param earliestDate days before this can't be tapped, or null for no limit
  */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
@@ -680,6 +726,14 @@ fun SelectableDatesCalendar(
 
 /** One day cell: available days form the same light-blue band as CampsiteDetails' calendar,
  *  and a selected day gets a filled circle on top. Only available days can be tapped.
+ *
+ *  @param date the day this cell shows
+ *  @param ranges available date ranges, used to decide whether this day is available and where
+ *         the band is rounded
+ *  @param isSelected whether this day is selected (draws the filled circle)
+ *  @param onToggle called with [date] when an available day is tapped
+ *  @param modifier modifier for the cell (the calendar passes a weight so 7 cells fill a row)
+ *  @param unavailable true to block this day even if it's in [ranges]
  */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable

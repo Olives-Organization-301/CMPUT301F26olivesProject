@@ -16,6 +16,12 @@ class DatabaseAdmins {
 
     val admins: List<Administrator> get() = _admins
 
+    /**
+     * Adds an admin to the local list (if they aren't already in it) and saves them to the
+     * "Admin" collection, using their user ID as the document ID.
+     *
+     * @param admin The admin to add
+     */
     fun addAdmin(admin: Administrator) {
         if (!_admins.any { it.getUserID() == admin.getUserID() }) {
             _admins.add(admin)
@@ -23,6 +29,12 @@ class DatabaseAdmins {
         adminsRef.document(admin.getUserID()).set(admin)
     }
 
+    /**
+     * Changes an admin's username, both locally and in Firestore (overwrites the whole document).
+     *
+     * @param admin       The admin to rename (its username is changed in place)
+     * @param newUsername The new username
+     */
     fun updateAdminUsername(admin: Administrator, newUsername: String) {
         admin.username = newUsername
         val index = _admins.indexOfFirst { it.getUserID() == admin.getUserID() }
@@ -32,11 +44,22 @@ class DatabaseAdmins {
         adminsRef.document(admin.getUserID()).set(admin)
     }
 
+    /**
+     * Removes an admin from the local list and deletes their Firestore document.
+     *
+     * @param admin The admin to delete (matched by user ID)
+     */
     fun deleteAdmin(admin: Administrator) {
         _admins.removeAll { it.getUserID() == admin.getUserID() }
         adminsRef.document(admin.getUserID()).delete()
     }
 
+    /**
+     * Looks up one admin by their ID.
+     *
+     * @param adminID  The admin's user ID (their Firestore document ID)
+     * @param onResult Called with the admin, or null if they don't exist or the read failed
+     */
     fun searchAdmin(adminID: String, onResult: (Administrator?) -> Unit) {
         adminsRef.document(adminID).get()
             .addOnSuccessListener { doc ->
@@ -51,6 +74,14 @@ class DatabaseAdmins {
             }
     }
 
+    /**
+     * Looks up an admin by email (used for logging in). The comparison ignores case and spaces,
+     * and also checks the older "Email" field. If the document can't be turned into an
+     * Administrator, a basic one is built from its username and email instead.
+     *
+     * @param email    The email to search for
+     * @param onResult Called with the matching admin, or null if none matches or the read failed
+     */
     fun searchAdminByEmail(email: String, onResult: (Administrator?) -> Unit) {
         val cleanEmail = email.trim().lowercase()
         adminsRef.get()

@@ -13,7 +13,7 @@ import com.example.code.DatabaseCampsites
  * @param name                  Given Name
  * @param dateOfBirth           Birthday
  * @param wantsNotifications    Boolean to see if they want notifications
- * @param profileImage          String to add Username
+ * @param profileImage          Profile picture data (blank if they have none)
  */
 class CampsiteOwner(
     username: String = "",
@@ -32,6 +32,9 @@ class CampsiteOwner(
 
     /**
      * Asynchronously fetches all campsites owned by this CampsiteOwner from Firestore database.
+     *
+     * @param databaseCampsites The campsite database to search
+     * @param onResult          Called with this owner's campsites (empty if the read failed)
      */
     @RequiresApi(Build.VERSION_CODES.O)
     fun viewCampsites(databaseCampsites: DatabaseCampsites, onResult: (List<Campsite>) -> Unit) {

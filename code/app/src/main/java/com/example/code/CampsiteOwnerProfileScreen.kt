@@ -270,6 +270,12 @@ fun CampsiteOwnerProfileScreen(
 /**
  * Dialog for editing campsite owner profile information and profile image.
  * Saves the selected account details through the supplied callback.
+ *
+ * @param owner           The owner being edited (fills in the starting values)
+ * @param onDismiss       Called when the dialog is cancelled
+ * @param onSave          Called with the edited name, username, date of birth, email, phone
+ *                        number, description, profile picture and notification setting
+ * @param onDeleteProfile Called when the owner presses Delete Profile
  */
 @Composable
 fun EditCampsiteOwnerProfileDialog(
@@ -488,6 +494,17 @@ fun EditCampsiteOwnerProfileDialog(
     )
 }
 
+/**
+ * Saves the owner's profile picture to the "images" collection, replacing their old one
+ * (campsite photos are left alone). If the old ones can't be looked up, the new one is
+ * still saved. Does nothing if the picture or owner ID is blank.
+ *
+ * @param context      Context used to get this device's ID
+ * @param ownerID      The owner's user ID
+ * @param username     The owner's username (saved with the picture)
+ * @param email        The owner's email (saved with the picture)
+ * @param profileImage The picture data
+ */
 fun saveCampsiteOwnerImageToFirestore(
     context: Context,
     ownerID: String,
@@ -536,6 +553,12 @@ fun saveCampsiteOwnerImageToFirestore(
     }
 }
 
+/**
+ * Deletes the owner's profile pictures from the "images" collection. Their campsite photos
+ * are kept. Does nothing if the ID is blank.
+ *
+ * @param ownerID The owner's user ID
+ */
 fun deleteCampsiteOwnerImagesFromFirestore(ownerID: String) {
     if (ownerID.isBlank()) return
     try {

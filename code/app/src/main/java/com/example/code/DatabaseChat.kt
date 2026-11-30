@@ -14,6 +14,10 @@ import com.google.firebase.firestore.firestore
  *  Prototype was gained from a Conversation with Android Studio's agent
  *  Prompt: "Create a Firestore database class for real-time chat message synchronization"
  *
+ * Every message lives in the flat "messages" collection; a conversation is all the messages
+ * with the same campsiteID and entrantID. A snapshot listener keeps [messages] in sync.
+ *
+ * @param db The Firestore instance (tests can pass their own)
  */
 class DatabaseChat(private val db: FirebaseFirestore = Firebase.firestore) {
     private val messagesRef = db.collection("messages")
@@ -41,6 +45,9 @@ class DatabaseChat(private val db: FirebaseFirestore = Firebase.firestore) {
      * String, or fromOwner saved as "true" from the Firebase console), and that message would
      * silently vanish. Reading each field leniently keeps those messages.
      * Prompt: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
+     *
+     * @param doc A document from the "messages" collection
+     * @return The message, or null if it can't be read at all
      */
     private fun parseMessage(doc: DocumentSnapshot): ChatMessage? {
         return try {
@@ -68,13 +75,23 @@ class DatabaseChat(private val db: FirebaseFirestore = Firebase.firestore) {
         }
     }
 
+    /**
+     * Reads a Boolean that may have been saved as a real Boolean or as a "true"/"false" String.
+     *
+     * @param value The raw Firestore value
+     * @return The Boolean, or null if it's missing or not a Boolean
+     */
     private fun asBoolean(value: Any?): Boolean? = when (value) {
         is Boolean -> value
         is String -> value.trim().lowercase().toBooleanStrictOrNull()
         else -> null
     }
 
-    /** Millis from a Long/Double, a Firestore Timestamp, or a numeric String */
+    /** Millis from a Long/Double, a Firestore Timestamp, or a numeric String
+     *
+     * @param value The raw Firestore value
+     * @return The value in milliseconds, or null if it's missing or not a number
+     */
     private fun asLong(value: Any?): Long? = when (value) {
         is Number -> value.toLong()
         is Timestamp -> value.toDate().time
@@ -84,6 +101,11 @@ class DatabaseChat(private val db: FirebaseFirestore = Firebase.firestore) {
 
     /**
      * Persists a new ChatMessage object into the Firestore database collection.
+     *
+     * Gives the message a random ID if it doesn't have one, and adds it to the local list straight
+     * away so it shows up before Firestore confirms it.
+     *
+     * @param message The message to send (its messageID is filled in if blank)
      */
     fun addMessage(message: ChatMessage) {
         val id = if (message.messageID.isBlank()) java.util.UUID.randomUUID().toString() else message.messageID
@@ -97,6 +119,10 @@ class DatabaseChat(private val db: FirebaseFirestore = Firebase.firestore) {
     /** Every message between [entrantID] and [campsiteID], oldest first
      * Filter Messages to capture correspondence between an Entrant and its Campsite,
      * Using its strings; Return it as a list
+     *
+     * @param campsiteID The campsite side of the conversation
+     * @param entrantID  The entrant side of the conversation
+     * @return The conversation's messages, oldest first (empty if there are none)
      */
     fun conversation(campsiteID: String, entrantID: String): List<ChatMessage> =
         _messages.filter { it.campsiteID == campsiteID && it.entrantID == entrantID }
@@ -106,6 +132,9 @@ class DatabaseChat(private val db: FirebaseFirestore = Firebase.firestore) {
      *  with the most recently active conversation first
      *  From an Entrant, get the campsites it has messaged and return
      *  the campsites it has messaged from
+     *
+     * @param entrantID The entrant whose conversations to list
+     * @return campsiteID -> that conversation's messages (oldest first), most recently active first
      */
     fun conversationsFor(entrantID: String): Map<String, List<ChatMessage>> =
         _messages.filter { it.entrantID == entrantID && it.campsiteID.isNotBlank() }
@@ -117,6 +146,8 @@ class DatabaseChat(private val db: FirebaseFirestore = Firebase.firestore) {
 
     /**
      * Deletes a ChatMessage document from Firestore by message ID.
+     *
+     * @param messageID The ID of the message to delete (also removed from the local list)
      */
     fun deleteMessage(messageID: String) {
         _messages.removeAll { it.messageID == messageID }

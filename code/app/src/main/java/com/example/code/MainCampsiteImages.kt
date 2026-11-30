@@ -56,6 +56,7 @@ private const val MaxPhotoBytes = 256 * 1024
  * Date: Nov 20, 2026
  * Adding Image, extra widgets and other stuff comes here
  * Conversation: https://claude.ai/share/e282e67a-f3db-4225-b23d-1cadc614a63f
+ * Model: Opus 5.5
  *
  * @param resolver Image Source
  * @param uri

@@ -15,13 +15,13 @@ import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.firestore
 
 /** Database of Entrants, representing the Entrants' screens
+ * The "Entrants" collection is mirrored into [entrants] by a snapshot listener.
+ *
  * @param db connect to Firebase API
  */
 class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
 
-    /**
-     *
-     */
+    /** The "Entrants" collection, and the local copy of every entrant kept in sync with it */
     private val entrantsRef = db.collection("Entrants")
     private val _entrants = mutableStateListOf<Entrant>()
 
@@ -29,6 +29,13 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
     internal var reservationArchiveVersion by mutableIntStateOf(0)
         private set
 
+    /**
+     * Builds an [Entrant] from their Firestore document, including their campsite lists.
+     * The profile picture is left blank here; [searchEntrants] loads it from the "images" collection.
+     *
+     * @param doc The entrant's document
+     * @return The entrant (missing fields become blank, username falls back to name, then the ID)
+     */
     private fun docToEntrant(doc: DocumentSnapshot): Entrant {
         val entrant = Entrant(
             username = doc.getString("username") ?: doc.getString("name") ?: doc.id,
@@ -67,6 +74,11 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
         }
     }
 
+    /**
+     * Reads every entrant once and replaces the local list with them.
+     *
+     * @param onResult Called with every entrant (empty if the read failed)
+     */
     fun fetchAllEntrants(onResult: (List<Entrant>) -> Unit) {
         entrantsRef.get()
             .addOnSuccessListener { snapshot ->
@@ -82,6 +94,12 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
             }
     }
 
+    /**
+     * Adds an entrant to the local list (if they aren't already in it) and saves the whole object
+     * to Firestore, using their user ID as the document ID.
+     *
+     * @param entrant The entrant to add
+     */
     fun addEntrant(entrant: Entrant) {
         if (!_entrants.any { it.getUserID() == entrant.getUserID() }) {
             _entrants.add(entrant)
@@ -89,6 +107,12 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
         entrantsRef.document(entrant.getUserID()).set(entrant)
     }
 
+    /**
+     * Changes an entrant's username, both locally and in Firestore (only that field is updated).
+     *
+     * @param entrant     The entrant to rename (its username is changed in place)
+     * @param newUsername The new username
+     */
     fun updateEntrantUsername(entrant: Entrant, newUsername: String) {
         entrant.username = newUsername
         val index = _entrants.indexOfFirst { it.getUserID() == entrant.getUserID() }
@@ -98,12 +122,25 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
         entrantsRef.document(entrant.getUserID()).update("username", newUsername)
     }
 
+    /**
+     * Removes an entrant from the local list and deletes their Firestore document.
+     * Call [DatabaseCampsites.removeEntrantFromAllCampsites] too so no campsite keeps their ID.
+     *
+     * @param entrant The entrant to delete (matched by user ID)
+     */
     fun deleteEntrant(entrant: Entrant) {
         _entrants.removeAll { it.getUserID() == entrant.getUserID() }
         entrantsRef.document(entrant.getUserID()).delete()
     }
 
     // Strictly search entrant and load profile image scoped ONLY to this entrantID from images collection
+    /**
+     * Looks up one entrant by ID, then attaches their latest profile picture from the "images"
+     * collection. If the image lookup fails, the entrant is still returned without a picture.
+     *
+     * @param entrantID The entrant's user ID (their Firestore document ID)
+     * @param onResult  Called with the entrant, or null if they don't exist or the read failed
+     */
     fun searchEntrants(entrantID: String, onResult: (Entrant?) -> Unit) {
         entrantsRef.document(entrantID).get()
             .addOnSuccessListener { doc ->
@@ -135,6 +172,13 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
             }
     }
 
+    /**
+     * Looks up an entrant by email (used for logging in). The comparison ignores case and spaces,
+     * and also checks the older "Email" field. A match is then fully loaded with [searchEntrants].
+     *
+     * @param email    The email to search for
+     * @param onResult Called with the matching entrant, or null if none matches or the read failed
+     */
     fun searchEntrantsByEmail(email: String, onResult: (Entrant?) -> Unit) {
         val cleanEmail = email.trim().lowercase()
         entrantsRef.get()
@@ -158,6 +202,13 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
             }
     }
 
+    /**
+     * Saves an entrant's editable profile fields (username, email, name, date of birth, phone
+     * number, description, notification setting). Uses update() on just those fields, so their
+     * campsite lists and reservations are never overwritten.
+     *
+     * @param entrant The entrant with their updated fields
+     */
     fun updateEntrant(entrant: Entrant) {
         val index = _entrants.indexOfFirst { it.getUserID() == entrant.getUserID() }
         if (index != -1) {
@@ -180,6 +231,15 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
             }
     }
 
+    /**
+     * Adds a campsite to one of the entrant's lists, both locally and in Firestore
+     * (arrayUnion, so it's never added twice).
+     *
+     * @param entrant    The entrant
+     * @param listKey    Which list, e.g. WAITING_LIST or ACTIVE_CAMPSITES
+     * @param campsiteID The campsite to add
+     * @param onComplete Called with true if it was saved
+     */
     fun addEntrantCampsite(
         entrant: Entrant,
         listKey: String,
@@ -196,6 +256,16 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
             }
     }
 
+    /**
+     * Moves a campsite from one of the entrant's lists to another, both locally and in
+     * Firestore (one update, so it's never on both lists or neither). Creates the target list if needed.
+     *
+     * @param entrant    The entrant
+     * @param fromKey    The list it's moved out of
+     * @param toKey      The list it's moved into
+     * @param campsiteID The campsite to move
+     * @param onComplete Called with true if it was saved
+     */
     fun moveEntrantCampsite(
         entrant: Entrant,
         fromKey: String,
@@ -219,7 +289,17 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
             }
     }
 
-    /** US 02.11.01. Reject stale acknowledgements and save the acknowledgement with the booking. */
+    /** US 02.11.01. Reject stale acknowledgements and save the acknowledgement with the booking.
+     *
+     * In one transaction: refuses if the campsite's published rules changed since the entrant
+     * read them; otherwise saves the stay dates and acknowledged rules for that location, moves the
+     * campsite into Reserved Campsites (out of every other list), and adds the confirmation message.
+     *
+     * @param entrant           The entrant reserving (their lists are updated locally on success)
+     * @param message           The reservation message, with the campsiteID, locationIndex and stayDates
+     * @param acknowledgedRules The rules the entrant agreed to (must match the published ones)
+     * @param onComplete        Called with true if the reservation was saved
+     */
     internal fun confirmStay(
         entrant: Entrant,
         message: ChatMessage,
@@ -282,6 +362,12 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
      *
      * Prompt: "fix the bugs of the pr after merging, and then create a pr of the fixed with
      * appropriate documentation"
+     *
+     * @param entrant    The entrant cancelling (their Reserved list is updated locally on success)
+     * @param campsite   The campsite, if it's loaded (used to name locations in the messages)
+     * @param campsiteID The campsite whose reservation is cancelled
+     * @param onComplete Called with true if it was cancelled; false if there was nothing to cancel,
+     *                   the profile changed meanwhile (retry), or a read/write failed
      */
     internal fun cancelSoloReservation(
         entrant: Entrant,
@@ -351,6 +437,15 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
         }
     }
 
+    /**
+     * Moves a finished reservation from Reserved Campsites to Past Campsites. Only happens if
+     * it's still reserved and hasn't been changed since [revision] (so a newer booking isn't
+     * archived by mistake). Bumps reservationArchiveVersion so screens can refresh.
+     *
+     * @param entrant    The entrant (their lists are updated locally if it's moved)
+     * @param campsiteID The campsite whose stay has ended
+     * @param revision   The reservationRevision the caller saw when it decided the stay ended
+     */
     internal fun archiveReservation(entrant: Entrant, campsiteID: String, revision: Long) {
         val ref = entrantsRef.document(entrant.getUserID())
         db.runTransaction { transaction ->
@@ -374,6 +469,13 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
         }
     }
 
+    /**
+     * Removes a campsite from one of the entrant's lists, both locally and in Firestore.
+     *
+     * @param entrant    The entrant
+     * @param listKey    Which list to remove it from
+     * @param campsiteID The campsite to remove
+     */
     fun removeEntrantCampsite(entrant: Entrant, listKey: String, campsiteID: String) {
         entrant.removeCampsite(listKey, campsiteID)
         entrantsRef.document(entrant.getUserID())

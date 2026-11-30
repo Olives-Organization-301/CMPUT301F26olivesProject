@@ -184,6 +184,14 @@ fun CampsiteOwnerLoginScreen(
     }
 }
 
+/**
+ * A labelled text field for the login form, with a clear (x) button.
+ *
+ * @param label         The label shown above the field
+ * @param value         The current text
+ * @param onValueChange Called with the new text ("" when the clear button is pressed)
+ * @param keyboardType  Keyboard to show (e.g. KeyboardType.Email)
+ */
 @Composable
 private fun LoginField(
     label: String,
@@ -223,6 +231,11 @@ private fun LoginField(
     }
 }
 
+/**
+ * A circled "x" icon, drawn by hand so no icon library is needed.
+ *
+ * @param tint The icon's colour
+ */
 @Composable
 private fun CancelIcon(tint: Color) {
     Canvas(modifier = Modifier.size(26.dp)) {

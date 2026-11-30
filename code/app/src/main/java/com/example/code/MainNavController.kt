@@ -12,6 +12,15 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.code.classes.AppState
 
+/**
+ * Every screen in the app and its route. Entrant, owner and admin screens all share the same
+ * [AppState]. Routes with parameters: "entrantMessages/{campsiteID}" opens one chat directly,
+ * and the three login routes take an optional ?signUp=true to open in sign-up mode.
+ *
+ * @param appState         The shared app state passed to every screen
+ * @param startDestination The first screen ("loginScreen"; tests can start elsewhere)
+ * @param navController    The navigation controller (tests can pass their own to navigate)
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
 fun CampsiteNavController(
@@ -83,9 +92,18 @@ const val ADMIN_LOGIN_ROUTE = "adminLogin?signUp={signUp}"
 const val OWNER_LOGIN_ROUTE = "campsiteOwnerLogin?signUp={signUp}"
 
 // Optional Boolean "signUp" argument (defaults to false = login mode)
+/**
+ *
+ * @return The optional "signUp" Boolean route argument (false = login mode)
+ */
 private fun signUpArg() = navArgument("signUp") {
     type = NavType.BoolType
     defaultValue = false
 }
 
+/**
+ * Reads the "signUp" argument from this screen's route.
+ *
+ * @return True if the login screen should open in sign-up mode
+ */
 private fun NavBackStackEntry.signUp(): Boolean = arguments?.getBoolean("signUp") ?: false

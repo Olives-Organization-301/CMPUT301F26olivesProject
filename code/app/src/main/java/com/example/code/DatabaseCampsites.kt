@@ -27,6 +27,10 @@ import kotlin.random.Random
  *
  * one of the prompts used : now when User Database is clicked, I want both collections "Entrants" and "
  * CampsiteOwners" displayed as how the logic for displaying collection "campsites" were in Admin
+ *
+ * The "campsites" collection is mirrored into [campsites] by a snapshot listener.
+ *
+ * @param db The Firestore instance (tests can pass their own)
  */
 
 // From Gabe; I edited Campsite Details in order to change the dates of the campsites, so it requires this API (Sorry)
@@ -60,6 +64,10 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
 
     /** Builds one location from a map in a campsite's "coordinates" list.
      *  For older documents (a single map, or fields at the top level) [doc] supplies the fallbacks.
+     *
+     * @param coordMap One entry of the "coordinates" list (null for very old documents)
+     * @param doc      The whole campsite document, used for older top-level fields (null to skip)
+     * @return The location, with "Canada" / blank fields where nothing was stored
      */
     private fun coordinatesFromMap(coordMap: Map<*, *>?, doc: DocumentSnapshot?): Coordinates {
         val country = coordMap?.get("country")?.toString()
@@ -87,6 +95,17 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
         return Coordinates(country, region, city, address, latitude, longitude)
     }
 
+    /**
+     * Turns a campsite document into a [Campsite]. Handles older field names and formats
+     * (e.g. "Name", a single maxOccupancy number, a single coordinates map).
+     * When [migrateLegacyFields] is true it also fixes old documents once: it saves default lottery
+     * dates if there are none, and folds "activeLotteryList" into "waitingList".
+     *
+     * @param doc                 The campsite document
+     * @param migrateLegacyFields True to write those one-time fixes back to Firestore. Pass false inside
+     *                             transactions, which must not write anything else
+     * @return The campsite, or null if the document doesn't exist or can't be read
+     */
     @RequiresApi(Build.VERSION_CODES.O)
     private fun parseCampsiteDocument(doc: DocumentSnapshot, migrateLegacyFields: Boolean = true): Campsite? {
         return try {
@@ -218,6 +237,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
     }
 
     // Fetch all campsites from the firebase collection "campsites"
+    /**
+     * Reads every campsite once and replaces the local list with them.
+     *
+     * @param onResult Called with every campsite that could be read (empty if the read failed)
+     */
     @RequiresApi(Build.VERSION_CODES.O)
     fun fetchAllCampsites(onResult: (List<Campsite>) -> Unit) {
         campsitesRef.get()
@@ -237,6 +261,12 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
     }
 
     // Generate a unique numeric string ID between 1 and 1,000,000 without repetition
+    /**
+     * Picks a random numeric ID (1 to 999,999) that no campsite uses yet, retrying on a clash.
+     * If the check itself fails, the random ID is returned unchecked.
+     *
+     * @param onResult Called with the new ID
+     */
     fun generateUniqueCampsiteID(onResult: (String) -> Unit) {
         val randomId = Random.nextInt(1, 1000000).toString()
         campsitesRef.document(randomId).get()
@@ -256,6 +286,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
      * Creates a campsite and its optional photo. When [saveRulesAsOwnerDefault] is true,
      * the same batch saves the published rules as the owner's template for new listings.
      * See [AddEditCampsite] for the Codex prompt that introduced the template.
+     *
+     * @param campsite                The campsite to create (its ID is the document ID)
+     * @param saveRulesAsOwnerDefault True to also save its rules as the owner's defaultCampsiteRules
+     * @return A Task that completes when the batch is saved. On failure the campsite is removed
+     *         from the local list again
      */
     fun addCampsite(campsite: Campsite, saveRulesAsOwnerDefault: Boolean = false): Task<Void> {
         if (_campsites.none { it.campsiteID == campsite.campsiteID }) {
@@ -288,6 +323,18 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
      *  Prompt: "US 02.01.02 As a campsite owner, I want to provide campsite details including
      *  name, location, description (amenities), maximum occupancy, map location, optional image, and tags."
      *  Implemented with Android Studio AI Agent.
+     *
+     * @param campsiteID         The campsite to edit
+     * @param name               New name
+     * @param location           City/area text (stored as both the city and address of its one location)
+     * @param description        New description
+     * @param maxOccupancy       Capacity of its one location
+     * @param latitude           Map latitude, or null if none was picked
+     * @param longitude          Map longitude, or null if none was picked
+     * @param tags               Search tags
+     * @param rules              Campsite rules
+     * @param availableStayRange Dates guests can stay (start to end); null leaves the saved dates as they are
+     * @return A Task that completes when the update is saved
      */
     fun updateCampsiteDetails(
         campsiteID: String,
@@ -320,7 +367,16 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
         return campsitesRef.document(campsiteID).update(fields)
     }
 
-    /** A null image leaves both fields untouched. An empty image removes the saved photo. */
+    /** A null image leaves both fields untouched. An empty image removes the saved photo.
+     *
+     * Saves a listing's name and photo in one transaction, and keeps the campsite's entry in the
+     * "images" collection in step with it.
+     *
+     * @param campsiteID The campsite to edit
+     * @param name       New name
+     * @param image      New photo, "" to remove the photo, or null to keep the current one
+     * @return A Task that completes when the transaction is saved
+     */
     fun updateCampsiteListing(campsiteID: String, name: String, image: String?): Task<Void> {
         val campsiteRef = campsitesRef.document(campsiteID)
         val imageRef = campsiteImageRef(campsiteID)
@@ -345,8 +401,22 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
         }
     }
 
+    /**
+     * The campsite's document in the "images" collection ("campsite_<ID>").
+     *
+     * @param campsiteID The campsite's ID
+     */
     private fun campsiteImageRef(campsiteID: String) = imagesRef.document("campsite_$campsiteID")
 
+    /**
+     * The fields saved for a campsite's photo in the "images" collection.
+     *
+     * @param campsiteID The campsite's ID
+     * @param ownerID    The campsite owner's ID
+     * @param name       The campsite's name
+     * @param photo      The photo data
+     * @return The image document's fields, stamped with the current time
+     */
     private fun campsiteImageRecord(campsiteID: String, ownerID: String, name: String, photo: String) =
         mapOf(
             "campsiteID" to campsiteID,
@@ -361,6 +431,13 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
     //In the main kotlin functions.
     //chat here: https://claude.ai/share/cdf52d32-f73c-4fc2-b19e-b7015e307051
 
+    /**
+     * Removes a campsite's photo: clears detailsImage and thumbnailImage and deletes its
+     * "images" document, in one batch.
+     *
+     * @param campsiteID The campsite whose photo is removed
+     * @return A Task that completes when the batch is saved
+     */
     fun removeCampsiteImage(campsiteID: String): Task<Void>{
         val batch = db.batch()
         batch.update(
@@ -372,6 +449,12 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
     }
 
 
+    /**
+     * Saves a campsite's new name to Firestore. The Campsite object itself is not renamed.
+     *
+     * @param campsite The campsite to rename
+     * @param newName  The new name
+     */
     fun updateCampsiteName(campsite: Campsite, newName: String) {
         try {
             val index = _campsites.indexOfFirst { it.campsiteID == campsite.campsiteID }
@@ -384,6 +467,12 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
         }
     }
 
+    /**
+     * Sets a campsite's rating, both on the object and in Firestore.
+     *
+     * @param campsite  The campsite to rate
+     * @param newRating The new rating (out of 5)
+     */
     fun updateCampsiteRating(campsite: Campsite, newRating: Float) {
         try {
             val index = _campsites.indexOfFirst { it.campsiteID == campsite.campsiteID }
@@ -403,6 +492,13 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
      *  Prompt: "Why isn't my Entrant being added to a campsite?"
      *  Conversation: https://claude.ai/share/ae294592-b4fe-497b-86a9-a45c32b331e2
      *  Date: Nov 20, 2026
+     *
+     * Runs as a transaction that re-reads the campsite first, so it respects the latest
+     * registration dates and waitlist cap. Campsites in a shared lottery are refused here.
+     *
+     * @param campsite   The campsite to join (updated locally if the join succeeds)
+     * @param entrantID  The entrant joining
+     * @param onComplete Called with the result: JOINED, or why they couldn't join (FAILED on errors)
      */
     internal fun addToWaitingList(
         campsite: Campsite,
@@ -434,6 +530,13 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
      *  Prompt: "Why isn't my entrant being removed from a campsite?"
      *  Conversation: https://claude.ai/share/ae294592-b4fe-497b-86a9-a45c32b331e2
      *  Date: Nov 20, 2026
+     *
+     * If the campsite is in a shared lottery, the entrant leaves that lottery instead.
+     * Leaving only works while registration is still open.
+     *
+     * @param campsite   The campsite to leave (updated locally if it succeeds)
+     * @param entrantID  The entrant leaving
+     * @param onComplete Called with true if they were removed
      */
     fun removeFromWaitingList(
         campsite: Campsite,
@@ -453,7 +556,12 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
         }
     }
 
-    /** Same as above, but only needs the campsite's ID (for when the Campsite object isn't loaded). */
+    /** Same as above, but only needs the campsite's ID (for when the Campsite object isn't loaded).
+     *
+     * @param campsiteID The campsite to leave
+     * @param entrantID  The entrant leaving
+     * @param onComplete Called with true if they were removed (false once registration has closed)
+     */
     fun removeFromWaitingList(
         campsiteID: String,
         entrantID: String,
@@ -494,6 +602,9 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
     /** Removes an entrant's ID from the waitingList and finalList of every
      *  campsite that contains it. Called when an entrant deletes their profile so no campsite
      *  keeps a dangling ID.
+     *
+     * @param entrantID  The entrant being deleted
+     * @param onComplete Called with true once every campsite is updated (or none had them)
      */
     fun removeEntrantFromAllCampsites(entrantID: String, onComplete: (Boolean) -> Unit = {}) {
         _campsites.forEach { it.removeEntrant(entrantID) }
@@ -534,6 +645,12 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
             }
     }
 
+    /**
+     * Deletes a campsite and its photo, and removes it from the local list.
+     * Its reviews subcollection is not deleted.
+     *
+     * @param campsite The campsite to delete
+     */
     fun deleteCampsite(campsite: Campsite) {
         try {
             _campsites.removeAll { it.campsiteID == campsite.campsiteID }
@@ -546,7 +663,18 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
         }
     }
 
-    /** Saves the dates and optional cap together after checking the live waitlist. */
+    /** Saves the dates and optional cap together after checking the live waitlist.
+     *
+     * Refused if the caller isn't the owner, the campsite is in a shared lottery, or
+     * [canEditLottery] says the new dates/cap don't fit the current waitlist.
+     *
+     * @param campsiteID The campsite to edit
+     * @param ownerID    The owner making the change (must match the campsite's owner)
+     * @param start      When registration opens
+     * @param end        When registration closes (the draw happens after this)
+     * @param capacity   Waitlist cap, or null for no cap
+     * @return A Task with true if the change was saved
+     */
     internal fun updateLotteryListing(
         campsiteID: String,
         ownerID: String,
@@ -574,6 +702,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
     /**
      * Only the site's owner can offer an unassigned campsite to another owner's lottery.
      * Codex prompt: "so how can campsite owners basically collab" (US 02.04.08).
+     *
+     * @param campsiteID The campsite to offer (or withdraw)
+     * @param ownerID    The owner making the change (must match the campsite's owner)
+     * @param offered    True to offer it to other owners' shared lotteries, false to withdraw it
+     * @return A Task with true if the change was saved (false if refused)
      */
     internal fun setSharedLotteryOffer(campsiteID: String, ownerID: String, offered: Boolean): Task<Boolean> {
         val ref = campsitesRef.document(campsiteID)
@@ -588,8 +721,20 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
         }
     }
 
+    /**
+     * The campsite's "reviews" subcollection.
+     *
+     * @param campsiteID The campsite's ID
+     */
     private fun reviews(campsiteID: String) = campsitesRef.document(campsiteID).collection("reviews")
 
+    /**
+     * Listens to a campsite's reviews (oldest first) and reports every change.
+     *
+     * @param campsiteID The campsite whose reviews to watch
+     * @param onResult   Called with the reviews each time they change, or null if the listener failed
+     * @return The listener registration; call remove() on it to stop listening
+     */
     internal fun observeReviews(campsiteID: String, onResult: (List<Review>?) -> Unit) =
         reviews(campsiteID).orderBy("createdAt").addSnapshotListener { snapshot, error ->
             onResult(if (error != null) null else snapshot?.documents?.map { doc ->
@@ -605,7 +750,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
         }
 
     /** Recomputes the campsite's rating (out of 5) as the mean of all its reviews and saves it.
-     *  Reviews store their rating out of 10, so each one is halved. */
+     *  Reviews store their rating out of 10, so each one is halved.
+     *
+     * @param campsiteID The campsite to update
+     * @return A Task that completes when the new rating is saved (null if it has no rated reviews)
+     */
     internal fun refreshCampsiteRating(campsiteID: String): Task<Void> =
         reviews(campsiteID).get().continueWithTask { task ->
             val ratings = task.result.documents.mapNotNull { it.getLong("rating") }.filter { it > 0 }
@@ -616,7 +765,13 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
         }
 
     /** Sets this entrant's vote on a review: 1 = upvote, -1 = downvote, 0 = remove their vote.
-     *  An entrant can only be in one of the two lists at a time. */
+     *  An entrant can only be in one of the two lists at a time.
+     *
+     * @param review    The review being voted on
+     * @param entrantID The entrant voting
+     * @param vote      1 = upvote, -1 = downvote, 0 = remove their vote
+     * @return A Task that completes when the vote is saved
+     */
     internal fun voteOnReview(review: Review, entrantID: String, vote: Int): Task<Void> {
         val ref = reviews(review.campsiteID).document(review.reviewID)
         return ref.update(mapOf(
@@ -625,6 +780,13 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
         ))
     }
 
+    /**
+     * Posts an entrant's review, then refreshes the campsite's rating. Each entrant gets one
+     * review per campsite (the document ID is their entrant ID).
+     *
+     * @param review The review to post
+     * @return A Task with true if it was posted, false if this entrant already reviewed the campsite
+     */
     internal fun postReview(review: Review): Task<Boolean> {
         val ref = reviews(review.campsiteID).document(review.entrantID)
         return db.runTransaction { transaction ->
@@ -648,11 +810,23 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
     //in the main methods.
     //chat here: https://claude.ai/share/cdf52d32-f73c-4fc2-b19e-b7015e307051
 
+    /**
+     * Removes the star rating from a review (the text stays), then refreshes the campsite's rating.
+     *
+     * @param review The review whose rating is removed
+     * @return A Task that completes when both are saved
+     */
     internal fun removeReviewRating(review: Review): Task<Void> =
         reviews(review.campsiteID).document(review.reviewID)
             .update("rating", FieldValue.delete())
             .onSuccessTask { refreshCampsiteRating(review.campsiteID) }
 
+    /**
+     * Deletes a review and all its replies, then refreshes the campsite's rating.
+     *
+     * @param review The review to delete
+     * @return A Task that completes when everything is saved
+     */
     internal fun deleteReview(review: Review): Task<Void> {
         val reviewRef = reviews(review.campsiteID).document(review.reviewID)
         return reviewRef.collection("replies").get().continueWithTask { task ->
@@ -664,6 +838,13 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
     }
 
 
+    /**
+     * Listens to the replies on one review (oldest first) and reports every change.
+     *
+     * @param review   The review whose replies to watch
+     * @param onResult Called with the replies each time they change, or null if the listener failed
+     * @return The listener registration; call remove() on it to stop listening
+     */
     internal fun observeReviewReplies(review: Review, onResult: (List<ReviewReply>?) -> Unit) =
         reviews(review.campsiteID).document(review.reviewID).collection("replies").orderBy("createdAt")
             .addSnapshotListener { snapshot, error ->
@@ -673,6 +854,12 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
                 })
             }
 
+    /**
+     * Posts a reply under a review.
+     *
+     * @param reply The reply to post
+     * @return A Task with true if it was posted, false if the review no longer exists
+     */
     internal fun postReviewReply(reply: ReviewReply): Task<Boolean> {
         val review = reviews(reply.campsiteID).document(reply.parentReviewID)
         val ref = review.collection("replies").document()
@@ -686,6 +873,12 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
         }
     }
 
+    /**
+     * Looks up one campsite by its ID (reads Firestore, not the local list).
+     *
+     * @param campsiteID The campsite's ID
+     * @param onResult   Called with the campsite, or null if it doesn't exist or the read failed
+     */
     fun searchCampsite(campsiteID: String, onResult: (Campsite?) -> Unit) {
         campsitesRef.document(campsiteID).get()
             .addOnSuccessListener { doc ->
@@ -697,6 +890,13 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
     }
 
     // Check ownerID matching supporting both String and Int types in Firestore
+    /**
+     * Finds every campsite owned by [ownerID]. Also checks the older owner field names, and
+     * matches IDs saved as numbers. Note: campsites with no owner ID at all are included too.
+     *
+     * @param ownerID  The owner's user ID
+     * @param onResult Called with their campsites (empty if the read failed)
+     */
     fun getCampsitesForOwner(ownerID: String, onResult: (List<Campsite>) -> Unit) {
         campsitesRef.get()
             .addOnSuccessListener { snapshot ->

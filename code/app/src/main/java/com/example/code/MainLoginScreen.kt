@@ -44,6 +44,17 @@ import com.google.firebase.auth.auth
  *
  */
 
+/** The login screen's colours (one set for light mode, one for dark mode).
+ *
+ * @property gradient        Background gradient, left to right
+ * @property title           Title text colour
+ * @property subtitle        Subtitle text colour
+ * @property footer          Footer text colour
+ * @property primaryButton   "Sign up" button colour
+ * @property primaryText     "Sign up" text colour
+ * @property secondaryButton "Log in" button colour
+ * @property secondaryText   "Log in" text colour
+ */
 private data class HomeColors(//Holds all the color tokens for the login screen
     val gradient: List<Color>,
     val title: Color,
@@ -79,6 +90,16 @@ private val DarkColors = HomeColors(
 
 private val Pink = Color(0xFFE91E63)
 //band aid login fix for now
+/**
+ * The app's first screen. "Sign up" and "Log in" both open a "Continue as" popup
+ * (Admin / Entrant / Owner) that goes to that role's login screen, in sign-up mode if
+ * "Sign up" was pressed.
+ * Note: the anonymous-sign-in form below it never opens, because nothing sets `selected` to true.
+ *
+ * @param navController Navigation controller used to open the role's login screen
+ * @param appState      The shared app state
+ * @param darkTheme     True to use the dark colours (follows the phone's setting by default)
+ */
 @Composable
 fun LoginScreen(
     navController: NavController,
@@ -187,6 +208,15 @@ fun LoginScreen(
 
 }
 
+/**
+ * The login screen's layout: the "fyreserve." title, a banner card, the Sign up and
+ * Log in buttons, and the footer. Kept separate from [LoginScreen] so previews can show it.
+ *
+ * @param onSignUp        Called when "Sign up" is pressed
+ * @param onLogIn         Called when "Log in" is pressed
+ * @param onPrivacyPolicy Not used yet (the "Privacy policy" text isn't clickable)
+ * @param darkTheme       True to use the dark colours
+ */
 @Composable
 fun LoginScreenContent(
     onSignUp: () -> Unit = {},
@@ -295,6 +325,14 @@ fun LoginScreenContent(
     }
 }
 
+/**
+ * A full-width rounded button on the login screen.
+ *
+ * @param label     The button's text
+ * @param container The button's colour
+ * @param content   The text colour
+ * @param onClick   Called when it's pressed
+ */
 @Composable
 private fun HomeButton(
     label: String,
@@ -317,6 +355,16 @@ private fun HomeButton(
     }
 }
 
+/**
+ * Signs in to Firebase anonymously, then saves a new entrant under that anonymous user ID.
+ *
+ * @param appState       The app state (its entrant database)
+ * @param newUsername    The new entrant's username
+ * @param newEmail       Their email
+ * @param newPhoneNumber Their phone number
+ * @param newName        Their name
+ * @param newDOB         Their date of birth
+ */
 fun signUp(appState: AppState, newUsername: String, newEmail: String, newPhoneNumber: String, newName: String, newDOB: String){
     Firebase.auth.signInAnonymously().addOnSuccessListener {
         val newUID = Firebase.auth.uid
@@ -326,12 +374,18 @@ fun signUp(appState: AppState, newUsername: String, newEmail: String, newPhoneNu
 }
 
 
+/**
+ * Android Studio preview of the login screen in light mode.
+ */
 @Preview(name = "Light Mode", showBackground = true, widthDp = 360, heightDp = 720)
 @Composable
 fun LoginScreenLightPreview() {
     LoginScreenContent(darkTheme = false)
 }
 
+/**
+ * Android Studio preview of the login screen in dark mode.
+ */
 @Preview(name = "Dark Mode", showBackground = true, widthDp = 360, heightDp = 720)
 @Composable
 fun LoginScreenDarkPreview() {

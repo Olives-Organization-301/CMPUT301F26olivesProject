@@ -89,14 +89,20 @@ import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 
 /** Main Profile Screen
+ * Shows the signed-in entrant's picture, name, username and About Me, and their recent campsites
+ * (Past Campsites, most recent first). Buttons open the QR code scanner, the policy, the Edit
+ * Profile popup and Log Out. Deleting the profile from Edit Profile also deletes the entrant's
+ * images and returns to the login screen.
+ *
  * I Used Sonnet 5.0 in order to finish the GUI and then integrate the backend
  * Prompt: "Match The screenshot with the GUI"
  * Conversation: https://claude.ai/share/b857df9c-812a-4adb-b696-38a5266149f7
  * Prompt: "Can you integrate the profile with the backend?"
  * Conversation: https://claude.ai/share/b0990579-fe55-4946-828d-1830efc58118
  *
- *  @param navController control screen switching
- *  @param appState app state
+ *  @param navController used to go back, open a campsite's details, and return to the login
+ *         screen after logging out or deleting the profile
+ *  @param appState current app state; supplies the signed-in entrant, campsites and chats
  */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
@@ -383,6 +389,8 @@ fun ProfileScreen(
  * I Used Sonnet 5.0 in Order to make a policy dialogue
  * Prompt: "Can you make a separate policy dialogue?"
  * Conversation: https://claude.ai/share/b0990579-fe55-4946-828d-1830efc58118
+ *
+ * @param onDismiss called when the dialog is closed
  */
 @Composable
 fun PolicyDialog(
@@ -443,6 +451,9 @@ fun PolicyDialog(
  * I Used Sonnet 5.0 in Order to make a policy dialogue
  * Prompt: "Can you make a separate policy dialogue?"
  * Conversation: https://claude.ai/share/b0990579-fe55-4946-828d-1830efc58118
+ *
+ * @param title section heading, shown in bold
+ * @param body section text
  */
 @Composable
 private fun PolicySection(title: String, body: String) {
@@ -453,9 +464,17 @@ private fun PolicySection(title: String, body: String) {
 }
 
 /** Use separate popup to Edit the File
+ * Lets the entrant change their details and profile picture (camera or photo picker), and opt
+ * in or out of notifications. Opting in asks for notification permission if the app doesn't
+ * have it yet.
  * I Used Sonnet 5.0 in Order to separate the filter settings
  * Prompt: "Can you make the edit profile dialgoue?"
  * Conversation: https://claude.ai/share/b0990579-fe55-4946-828d-1830efc58118
+ *
+ * @param entrant entrant being edited; the fields start with their current details
+ * @param onDismiss called when Cancel is pressed or the dialog is dismissed, without saving
+ * @param onSave called with every field's new value when Save is pressed
+ * @param onDeleteProfile called when Delete Profile is pressed
  */
 @Composable
 fun EditProfileDialog(
@@ -495,7 +514,9 @@ fun EditProfileDialog(
         canNotify = granted
         askedForPermission = true
     }
-    // Opting in asks the phone for permission if it doesn't have it yet
+    /** Opting in asks the phone for permission if it doesn't have it yet
+     *  @param wants true to opt in to notifications, false to opt out
+     */
     fun setWantsNotifications(wants: Boolean) {
         wantsNotifications = wants
         if (wants && !canNotify && !askedForPermission) {
@@ -734,15 +755,33 @@ fun EditProfileDialog(
  * TODO: Upload picked images to Firebase Storage and store the download URL instead, so the
  *  picture shows up on other devices too.
  * Image Locations: code\app\src\main\res\drawable
+ * I used Opus 5.5 to make Profile Image
+ * Date: Nov 20, 2026
+ * Prompt: "Can you make Images for this?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
  */
 
 // Constants to test Test Profile Pictures
-// TODO: Remove later once images start persisting
+/**
+ * I used Opus 5.5 to make Profile Image
+ * Date: Nov 20, 2026
+ * Prompt: "Can you make Images for this?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ */
 const val TEST_PFP_PROFILE = "test:default_profile_image"
 const val TEST_PFP_GIFT = "test:default_gift_image"
 
-// TEMPORARY: maps the test values to their drawables (null if it isn't a test value)
-// TODO: Remove this later
+/** TEMPORARY: maps the test values to their drawables
+ * TODO: Remove this later
+ *
+ * @param profileImage the entrant's profileImage value
+ * @return the drawable for a TEST_PFP_* value, or null if it isn't a test value
+ *
+ * I used Opus 5.5 to make Profile Image
+ * Date: Nov 20, 2026
+ * Prompt: "Can you make Images for this?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ */
 @DrawableRes
 fun testProfileImageRes(profileImage: String): Int? = when (profileImage) {
     TEST_PFP_PROFILE -> R.drawable.default_profile_image
@@ -750,6 +789,15 @@ fun testProfileImageRes(profileImage: String): Int? = when (profileImage) {
     else -> null
 }
 
+/** Deletes every document in the Firestore "images" collection that belongs to an entrant.
+ *  Does nothing if [entrantID] is blank. Runs in the background; errors are only logged.
+ *
+ *  @param entrantID ID of the entrant whose images are deleted
+ * I used Opus 5.5 to make Profile Image
+ * Date: Nov 20, 2026
+ * Prompt: "Can you make Images for this?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ */
 fun deleteEntrantImagesFromFirestore(entrantID: String) {
     if (entrantID.isBlank()) return
     try {
@@ -767,6 +815,19 @@ fun deleteEntrantImagesFromFirestore(entrantID: String) {
     }
 }
 
+/** Reads a picked image, encodes it as Base64 and saves it as a new document in the Firestore
+ *  "images" collection. If the image can't be read, nothing is saved and [onSuccess] isn't called.
+ *
+ *  @param context used to read the image
+ *  @param uri content URI of the picked image
+ *  @param entrantID ID of the entrant the image belongs to
+ *  @param onSuccess called with the Base64 image once the write finishes. Note: it's also called
+ *         when the write fails.
+ * I used Opus 5.5 to make Profile Image
+ * Date: Nov 20, 2026
+ * Prompt: "Can you make Images for this?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ */
 fun uploadImageToFirestore(
     context: Context,
     uri: Uri,
@@ -800,6 +861,15 @@ fun uploadImageToFirestore(
     }
 }
 
+/** Turns a Base64 image back into a bitmap. A "data:...;base64," prefix is allowed.
+ *
+ *  @param base64Str the Base64-encoded image
+ *  @return the decoded image, or null if it isn't a valid image
+ * I used Opus 5.5 to make Profile Image
+ * Date: Nov 20, 2026
+ * Prompt: "Can you make Images for this?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ */
 fun decodeBase64ToImageBitmap(base64Str: String): ImageBitmap? = try {
     val cleanBase64 = base64Str.substringAfter("base64,")
     val bytes = android.util.Base64.decode(cleanBase64, android.util.Base64.DEFAULT)
@@ -808,6 +878,20 @@ fun decodeBase64ToImageBitmap(base64Str: String): ImageBitmap? = try {
     null
 }
 
+/** Replaces an entrant's image record in the Firestore "images" collection: deletes their old
+ *  records, then saves one with their profile picture, username, email and device ID.
+ *  Does nothing if [profileImage] or [entrantID] is blank.
+ *
+ *  @param context used to look up this device's ID
+ *  @param entrantID ID of the entrant the picture belongs to
+ *  @param username entrant's username, stored with the record
+ *  @param email entrant's email, stored with the record
+ *  @param profileImage the entrant's profile picture value (see "Entrant images" above)
+ * I used Opus 5.5 to make Profile Image
+ * Date: Nov 20, 2026
+ * Prompt: "Can you make Images for this?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ */
 fun saveImageRecordToFirestore(
     context: Context,
     entrantID: String,
@@ -858,6 +942,14 @@ fun saveImageRecordToFirestore(
 
 /** Draws an entrant's profile picture. Draws a blank placeholder when there is no picture
  *  or the picked image can't be read.
+ *
+ *  @param profileImage the entrant's profileImage value: "", a content:// or file:// URI, a
+ *         Base64 image, or a TEST_PFP_* value
+ *  @param modifier modifier applied to the picture
+ * I used Opus 5.5 to make Profile Image
+ * Date: Nov 20, 2026
+ * Prompt: "Can you make Images for this?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
  */
 @Composable
 fun ProfilePicture(profileImage: String, modifier: Modifier = Modifier) {
@@ -900,7 +992,18 @@ fun ProfilePicture(profileImage: String, modifier: Modifier = Modifier) {
     }
 }
 
-// Reads an image from a content URI, shrunk so its smaller side is roughly maxSize pixels
+/** Reads an image from a content URI, shrunk so its smaller side is roughly [maxSize] pixels
+ *
+ *  @param context used to open the URI
+ *  @param uri content URI of the image
+ *  @param maxSize roughly how many pixels the smaller side should be (the image is halved
+ *         until it's close)
+ *  @return the image, or null if it can't be read
+ * I used Opus 5.5 to make Profile Image
+ * Date: Nov 20, 2026
+ * Prompt: "Can you make Images for this?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ */
 internal fun loadImage(context: Context, uri: Uri, maxSize: Int = 512): ImageBitmap? = try {
     val resolver = context.contentResolver
     // First pass: only read the image's size
@@ -931,10 +1034,23 @@ internal fun loadImage(context: Context, uri: Uri, maxSize: Int = 512): ImageBit
 /**
  * For tests only: when set, tapping the square uses this image instead of opening the system
  * photo picker (tests can't tap inside the picker, it's another app). Null in the real app.
+
  */
 val LocalQrTestImage = staticCompositionLocalOf<(() -> Bitmap?)?> { null }
 
-/** Pop-up with a square input field: tap it to choose a QR code image from the phone. */
+/** Pop-up with a square input field: tap it to choose a QR code image from the phone.
+ *  The QR code's text is matched to a campsite ([findCampsiteForQr]); View Campsite is only
+ *  enabled once a match is found.
+ *
+ *  @param appState current app state; supplies the campsites to match against
+ *  @param onCampsiteFound called with the matching campsite's ID when View Campsite is pressed
+ *  @param onDismiss called when Cancel is pressed or the dialog is dismissed
+ *
+ *  I used Opus 5.5 In order to make the QR Code widgets
+ *  Date: Nov 22, 2026
+ *  Prompt: "How do I make the QR Code stuff work?"
+ *  Conversation: https://claude.ai/share/6448aa90-1673-4617-9624-eac3afb21ef4
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
 fun QrCodeScanDialog(
@@ -1044,7 +1160,17 @@ fun QrCodeScanDialog(
     )
 }
 
-/** Loads the picked image, shrunk so its longest side is about [maxSide] px (keeps decoding fast). */
+/** Loads the picked image, shrunk so its longest side is about [maxSide] px (keeps decoding fast).
+ *
+ *  @param context used to open the URI
+ *  @param uri content URI of the picked image
+ *  @param maxSide roughly how many pixels the longest side should be
+ *  @return the image, or null if it can't be read
+ *  I used Opus 5.5 In order to make the QR Code widgets
+ *  Date: Nov 22, 2026
+ *  Prompt: "How do I make the QR Code stuff work?"
+ *  Conversation: https://claude.ai/share/6448aa90-1673-4617-9624-eac3afb21ef4
+ */
 private fun loadScaledBitmap(context: Context, uri: Uri, maxSide: Int = 1024): Bitmap? = runCatching {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -1054,7 +1180,15 @@ private fun loadScaledBitmap(context: Context, uri: Uri, maxSide: Int = 1024): B
     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
 }.getOrNull()
 
-/** Reads the text stored in a QR code image with ZXing. Returns null if there's no readable QR code. */
+/** Reads the text stored in a QR code image with ZXing.
+ *
+ *  @param bitmap image that may contain a QR code
+ *  @return the QR code's text, or null if there's no readable QR code
+ *  I used Opus 5.5 In order to make the QR Code widgets
+ *  Date: Nov 22, 2026
+ *  Prompt: "How do I make the QR Code stuff work?"
+ *  Conversation: https://claude.ai/share/6448aa90-1673-4617-9624-eac3afb21ef4
+ */
 fun decodeQrCode(bitmap: Bitmap): String? {
     val width = bitmap.width
     val height = bitmap.height
@@ -1074,7 +1208,16 @@ fun decodeQrCode(bitmap: Bitmap): String? {
     }
 }
 
-/** Matches QR text to a campsite: by campsite ID first, then by exact name. */
+/** Matches QR text to a campsite: by campsite ID first, then by exact name.
+ *
+ *  @param appState current app state; supplies the campsites to search
+ *  @param qrText text read from the QR code (surrounding spaces are ignored)
+ *  @return the matching campsite, or null if none match
+ *  I used Opus 5.5 In order to make the QR Code widgets
+ *  Date: Nov 22, 2026
+ *  Prompt: "How do I make the QR Code stuff work?"
+ *  Conversation: https://claude.ai/share/6448aa90-1673-4617-9624-eac3afb21ef4
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 fun findCampsiteForQr(appState: AppState, qrText: String): Campsite? {
     val text = qrText.trim()

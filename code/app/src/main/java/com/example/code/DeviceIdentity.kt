@@ -22,6 +22,9 @@ object DeviceIdentity {
      * Uses Android's ANDROID_ID (stays the same for this app on this phone/emulator until it's
      * factory reset or the emulator's data is wiped). If the phone doesn't give one, falls back to
      * an ID saved for this install (kept apart from entrant_id, which changes on every login).
+     *
+     * @param context Any context (the app context is used for storage)
+     * @return The device ID, trimmed and lowercased
      */
     @SuppressLint("HardwareIds") // We want a hardware-scoped ID here; it's the whole point
     fun deviceID(context: Context): String {
@@ -36,10 +39,22 @@ object DeviceIdentity {
             }
     }
 
-    /** True if [email] is this phone's device ID, i.e. the account was made with "Sign up with Device ID" */
+    /** True if [email] is this phone's device ID, i.e. the account was made with "Sign up with Device ID"
+     *
+     * @param context Any context
+     * @param email   The account's email (case and spaces are ignored)
+     * @return False if [email] is blank or doesn't match
+     */
     fun isDeviceAccount(context: Context, email: String): Boolean =
         email.isNotBlank() && email.trim().lowercase() == deviceID(context)
 
+    /**
+     * The entrant ID saved on this install (the last account that logged in here). If none is
+     * saved, a random ID is created and saved.
+     *
+     * @param context Any context (the app context is used for storage)
+     * @return The saved or new entrant ID
+     */
     fun getOrCreate(context: Context): String {
         val preferences = context.applicationContext
             .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
@@ -50,6 +65,13 @@ object DeviceIdentity {
             }
     }
 
+    /**
+     * Remembers which entrant is logged in on this install, so the app can log them back in
+     * next time (see [getOrCreate]). Replaces any ID saved before.
+     *
+     * @param context Any context (the app context is used for storage)
+     * @param id      The logged-in entrant's user ID
+     */
     fun saveEntrantId(context: Context, id: String) {
         val preferences = context.applicationContext
             .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
@@ -59,7 +81,9 @@ object DeviceIdentity {
     /**
      * wipes the saved ID from the device so when app
      * is restarted, it won't auto-login from the previous account
-     * **/
+     *
+     * @param context Any context (the app context is used for storage)
+     */
     fun clearEntrantId(context: Context) {
         val preferences = context.applicationContext
             .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
