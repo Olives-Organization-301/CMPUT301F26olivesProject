@@ -1,4 +1,4 @@
-package com.example.code
+package com.example.code.database
 
 import androidx.compose.runtime.mutableStateListOf
 import com.example.code.classes.ChatMessage
@@ -7,6 +7,7 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.firestore
+import com.example.code.MESSAGE_TEXT
 
 /** # Database Chat
  *  Implementation of US 02.12.01: Campsite owner messaging a user who is reserving their campsite.
@@ -16,6 +17,11 @@ import com.google.firebase.firestore.firestore
  *
  * Every message lives in the flat "messages" collection; a conversation is all the messages
  * with the same campsiteID and entrantID. A snapshot listener keeps [messages] in sync.
+ *
+ * I Used Opus 5.5 to document and Move this function
+ * Prompt: "Can you document and Move this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  *
  * @param db The Firestore instance (tests can pass their own)
  */
@@ -45,6 +51,11 @@ class DatabaseChat(private val db: FirebaseFirestore = Firebase.firestore) {
      * String, or fromOwner saved as "true" from the Firebase console), and that message would
      * silently vanish. Reading each field leniently keeps those messages.
      * Prompt: https://claude.ai/share/a85f01c0-dfd7-4bfa-9315-8d607e4416f0
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param doc A document from the "messages" collection
      * @return The message, or null if it can't be read at all
@@ -78,6 +89,11 @@ class DatabaseChat(private val db: FirebaseFirestore = Firebase.firestore) {
     /**
      * Reads a Boolean that may have been saved as a real Boolean or as a "true"/"false" String.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param value The raw Firestore value
      * @return The Boolean, or null if it's missing or not a Boolean
      */
@@ -88,6 +104,11 @@ class DatabaseChat(private val db: FirebaseFirestore = Firebase.firestore) {
     }
 
     /** Millis from a Long/Double, a Firestore Timestamp, or a numeric String
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param value The raw Firestore value
      * @return The value in milliseconds, or null if it's missing or not a number
@@ -105,6 +126,11 @@ class DatabaseChat(private val db: FirebaseFirestore = Firebase.firestore) {
      * Gives the message a random ID if it doesn't have one, and adds it to the local list straight
      * away so it shows up before Firestore confirms it.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param message The message to send (its messageID is filled in if blank)
      */
     fun addMessage(message: ChatMessage) {
@@ -120,6 +146,11 @@ class DatabaseChat(private val db: FirebaseFirestore = Firebase.firestore) {
      * Filter Messages to capture correspondence between an Entrant and its Campsite,
      * Using its strings; Return it as a list
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param campsiteID The campsite side of the conversation
      * @param entrantID  The entrant side of the conversation
      * @return The conversation's messages, oldest first (empty if there are none)
@@ -132,6 +163,11 @@ class DatabaseChat(private val db: FirebaseFirestore = Firebase.firestore) {
      *  with the most recently active conversation first
      *  From an Entrant, get the campsites it has messaged and return
      *  the campsites it has messaged from
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param entrantID The entrant whose conversations to list
      * @return campsiteID -> that conversation's messages (oldest first), most recently active first
@@ -146,6 +182,11 @@ class DatabaseChat(private val db: FirebaseFirestore = Firebase.firestore) {
 
     /**
      * Deletes a ChatMessage document from Firestore by message ID.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param messageID The ID of the message to delete (also removed from the local list)
      */

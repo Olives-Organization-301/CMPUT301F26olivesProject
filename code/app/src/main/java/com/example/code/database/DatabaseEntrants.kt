@@ -1,4 +1,4 @@
-package com.example.code
+package com.example.code.database
 
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
@@ -13,15 +13,31 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.firestore
+import com.example.code.ACTIVE_CAMPSITES
+import com.example.code.PAST_CAMPSITES
+import com.example.code.RESERVED_CAMPSITES
+import com.example.code.WAITING_LIST
+import com.example.code.reservationCancellationMessages
 
 /** Database of Entrants, representing the Entrants' screens
  * The "Entrants" collection is mirrored into [entrants] by a snapshot listener.
+ *
+ * I Used Opus 5.5 to document and Move this function
+ * Prompt: "Can you document and Move this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  *
  * @param db connect to Firebase API
  */
 class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
 
-    /** The "Entrants" collection, and the local copy of every entrant kept in sync with it */
+    /** The "Entrants" collection, and the local copy of every entrant kept in sync with it
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     */
     private val entrantsRef = db.collection("Entrants")
     private val _entrants = mutableStateListOf<Entrant>()
 
@@ -32,6 +48,11 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
     /**
      * Builds an [Entrant] from their Firestore document, including their campsite lists.
      * The profile picture is left blank here; [searchEntrants] loads it from the "images" collection.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param doc The entrant's document
      * @return The entrant (missing fields become blank, username falls back to name, then the ID)
@@ -77,6 +98,11 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
     /**
      * Reads every entrant once and replaces the local list with them.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param onResult Called with every entrant (empty if the read failed)
      */
     fun fetchAllEntrants(onResult: (List<Entrant>) -> Unit) {
@@ -98,6 +124,11 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
      * Adds an entrant to the local list (if they aren't already in it) and saves the whole object
      * to Firestore, using their user ID as the document ID.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param entrant The entrant to add
      */
     fun addEntrant(entrant: Entrant) {
@@ -109,6 +140,11 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
 
     /**
      * Changes an entrant's username, both locally and in Firestore (only that field is updated).
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param entrant     The entrant to rename (its username is changed in place)
      * @param newUsername The new username
@@ -126,6 +162,11 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
      * Removes an entrant from the local list and deletes their Firestore document.
      * Call [DatabaseCampsites.removeEntrantFromAllCampsites] too so no campsite keeps their ID.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param entrant The entrant to delete (matched by user ID)
      */
     fun deleteEntrant(entrant: Entrant) {
@@ -137,6 +178,11 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
     /**
      * Looks up one entrant by ID, then attaches their latest profile picture from the "images"
      * collection. If the image lookup fails, the entrant is still returned without a picture.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param entrantID The entrant's user ID (their Firestore document ID)
      * @param onResult  Called with the entrant, or null if they don't exist or the read failed
@@ -176,6 +222,11 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
      * Looks up an entrant by email (used for logging in). The comparison ignores case and spaces,
      * and also checks the older "Email" field. A match is then fully loaded with [searchEntrants].
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param email    The email to search for
      * @param onResult Called with the matching entrant, or null if none matches or the read failed
      */
@@ -207,6 +258,11 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
      * number, description, notification setting). Uses update() on just those fields, so their
      * campsite lists and reservations are never overwritten.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param entrant The entrant with their updated fields
      */
     fun updateEntrant(entrant: Entrant) {
@@ -235,6 +291,11 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
      * Adds a campsite to one of the entrant's lists, both locally and in Firestore
      * (arrayUnion, so it's never added twice).
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param entrant    The entrant
      * @param listKey    Which list, e.g. WAITING_LIST or ACTIVE_CAMPSITES
      * @param campsiteID The campsite to add
@@ -259,6 +320,11 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
     /**
      * Moves a campsite from one of the entrant's lists to another, both locally and in
      * Firestore (one update, so it's never on both lists or neither). Creates the target list if needed.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param entrant    The entrant
      * @param fromKey    The list it's moved out of
@@ -294,6 +360,11 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
      * In one transaction: refuses if the campsite's published rules changed since the entrant
      * read them; otherwise saves the stay dates and acknowledged rules for that location, moves the
      * campsite into Reserved Campsites (out of every other list), and adds the confirmation message.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param entrant           The entrant reserving (their lists are updated locally on success)
      * @param message           The reservation message, with the campsiteID, locationIndex and stayDates
@@ -362,6 +433,11 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
      *
      * Prompt: "fix the bugs of the pr after merging, and then create a pr of the fixed with
      * appropriate documentation"
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param entrant    The entrant cancelling (their Reserved list is updated locally on success)
      * @param campsite   The campsite, if it's loaded (used to name locations in the messages)
@@ -442,6 +518,11 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
      * it's still reserved and hasn't been changed since [revision] (so a newer booking isn't
      * archived by mistake). Bumps reservationArchiveVersion so screens can refresh.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param entrant    The entrant (their lists are updated locally if it's moved)
      * @param campsiteID The campsite whose stay has ended
      * @param revision   The reservationRevision the caller saw when it decided the stay ended
@@ -471,6 +552,11 @@ class DatabaseEntrants(private val db: FirebaseFirestore = Firebase.firestore) {
 
     /**
      * Removes a campsite from one of the entrant's lists, both locally and in Firestore.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param entrant    The entrant
      * @param listKey    Which list to remove it from

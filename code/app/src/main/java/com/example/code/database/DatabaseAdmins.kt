@@ -1,4 +1,4 @@
-package com.example.code
+package com.example.code.database
 
 import androidx.compose.runtime.mutableStateListOf
 import com.example.code.classes.Administrator
@@ -8,6 +8,11 @@ import com.google.firebase.firestore.firestore
 /** A main database representing every Admin the system has
  * Used it to access, edit and set admins
  * added search function which check emails for log in (change this later to make it more secure)
+ *
+ * I Used Opus 5.5 to move this function
+ * Prompt: "Can you move this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  */
 class DatabaseAdmins {
     private val db = Firebase.firestore
@@ -20,6 +25,11 @@ class DatabaseAdmins {
      * Adds an admin to the local list (if they aren't already in it) and saves them to the
      * "Admin" collection, using their user ID as the document ID.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param admin The admin to add
      */
     fun addAdmin(admin: Administrator) {
@@ -31,6 +41,11 @@ class DatabaseAdmins {
 
     /**
      * Changes an admin's username, both locally and in Firestore (overwrites the whole document).
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param admin       The admin to rename (its username is changed in place)
      * @param newUsername The new username
@@ -47,6 +62,11 @@ class DatabaseAdmins {
     /**
      * Removes an admin from the local list and deletes their Firestore document.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param admin The admin to delete (matched by user ID)
      */
     fun deleteAdmin(admin: Administrator) {
@@ -56,6 +76,11 @@ class DatabaseAdmins {
 
     /**
      * Looks up one admin by their ID.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param adminID  The admin's user ID (their Firestore document ID)
      * @param onResult Called with the admin, or null if they don't exist or the read failed
@@ -78,6 +103,11 @@ class DatabaseAdmins {
      * Looks up an admin by email (used for logging in). The comparison ignores case and spaces,
      * and also checks the older "Email" field. If the document can't be turned into an
      * Administrator, a basic one is built from its username and email instead.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param email    The email to search for
      * @param onResult Called with the matching admin, or null if none matches or the read failed

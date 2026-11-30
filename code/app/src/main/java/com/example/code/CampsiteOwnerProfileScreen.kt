@@ -271,6 +271,11 @@ fun CampsiteOwnerProfileScreen(
  * Dialog for editing campsite owner profile information and profile image.
  * Saves the selected account details through the supplied callback.
  *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
  * @param owner           The owner being edited (fills in the starting values)
  * @param onDismiss       Called when the dialog is cancelled
  * @param onSave          Called with the edited name, username, date of birth, email, phone
@@ -499,6 +504,11 @@ fun EditCampsiteOwnerProfileDialog(
  * (campsite photos are left alone). If the old ones can't be looked up, the new one is
  * still saved. Does nothing if the picture or owner ID is blank.
  *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
  * @param context      Context used to get this device's ID
  * @param ownerID      The owner's user ID
  * @param username     The owner's username (saved with the picture)
@@ -556,6 +566,11 @@ fun saveCampsiteOwnerImageToFirestore(
 /**
  * Deletes the owner's profile pictures from the "images" collection. Their campsite photos
  * are kept. Does nothing if the ID is blank.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  *
  * @param ownerID The owner's user ID
  */

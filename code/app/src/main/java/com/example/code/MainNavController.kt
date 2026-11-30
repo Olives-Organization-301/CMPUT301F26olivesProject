@@ -17,6 +17,11 @@ import com.example.code.classes.AppState
  * [AppState]. Routes with parameters: "entrantMessages/{campsiteID}" opens one chat directly,
  * and the three login routes take an optional ?signUp=true to open in sign-up mode.
  *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
  * @param appState         The shared app state passed to every screen
  * @param startDestination The first screen ("loginScreen"; tests can start elsewhere)
  * @param navController    The navigation controller (tests can pass their own to navigate)
@@ -41,7 +46,8 @@ fun CampsiteNavController(
         composable("campsiteDetails") { CampsiteDetailsScreen(navController, appState) }
         composable("reservationsListScreen") { ReservationsListScreen(navController, appState) }
         composable("profileScreen") { ProfileScreen(navController, appState) }
-        composable("entrantAlerts") { EntrantAlertsScreen(navController, appState)}
+        // composable("entrantAlerts") { EntrantAlertsScreen(navController, appState)}
+        // depreciated, used for entrantMessages instead
         composable("entrantMessages") { EntrantMessagesScreen(navController, appState) }
         // Opens Messages straight into one campsite's chat (e.g. from the Reservations list)
         composable(
@@ -94,6 +100,11 @@ const val OWNER_LOGIN_ROUTE = "campsiteOwnerLogin?signUp={signUp}"
 // Optional Boolean "signUp" argument (defaults to false = login mode)
 /**
  *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
  * @return The optional "signUp" Boolean route argument (false = login mode)
  */
 private fun signUpArg() = navArgument("signUp") {
@@ -103,6 +114,11 @@ private fun signUpArg() = navArgument("signUp") {
 
 /**
  * Reads the "signUp" argument from this screen's route.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  *
  * @return True if the login screen should open in sign-up mode
  */

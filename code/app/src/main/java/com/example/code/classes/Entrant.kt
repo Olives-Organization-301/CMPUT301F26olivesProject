@@ -86,7 +86,7 @@ class Entrant(
     fun getCampsiteLists(): Map<String, MutableList<String>> = campsiteLists
 
     @RequiresApi(Build.VERSION_CODES.O)
-    fun rateCampsite(campsite: Campsite, newRating: Float, databaseCampsites: com.example.code.DatabaseCampsites) {
+    fun rateCampsite(campsite: Campsite, newRating: Float, databaseCampsites: com.example.code.database.DatabaseCampsites) {
         campsite.setRating(newRating)
         databaseCampsites.updateCampsiteRating(campsite, newRating)
     }

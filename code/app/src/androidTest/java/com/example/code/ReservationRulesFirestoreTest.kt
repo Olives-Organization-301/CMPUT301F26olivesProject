@@ -18,6 +18,7 @@ import org.junit.Test
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import com.example.code.database.DatabaseEntrants
 
 /** US 02.11.01 integration coverage against the opt-in local Firestore emulator. */
 class ReservationRulesFirestoreTest {

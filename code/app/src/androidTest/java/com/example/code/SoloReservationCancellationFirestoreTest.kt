@@ -18,6 +18,7 @@ import org.junit.Test
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import com.example.code.database.DatabaseEntrants
 
 /** Integration coverage for atomic solo cancellation against the opt-in Firestore emulator. */
 class SoloReservationCancellationFirestoreTest {

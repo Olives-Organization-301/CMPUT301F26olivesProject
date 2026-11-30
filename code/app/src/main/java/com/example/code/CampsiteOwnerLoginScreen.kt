@@ -187,6 +187,11 @@ fun CampsiteOwnerLoginScreen(
 /**
  * A labelled text field for the login form, with a clear (x) button.
  *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
  * @param label         The label shown above the field
  * @param value         The current text
  * @param onValueChange Called with the new text ("" when the clear button is pressed)
@@ -233,6 +238,11 @@ private fun LoginField(
 
 /**
  * A circled "x" icon, drawn by hand so no icon library is needed.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  *
  * @param tint The icon's colour
  */

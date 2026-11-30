@@ -13,6 +13,11 @@ import java.time.LocalDate
 
 /** Latest reservation decision per campsite, entrant, and location.
  *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
  * @param messages Chat messages to look through (any campsites and entrants)
  * @return The newest confirm/decline message for each (campsite, entrant, location)
  */
@@ -27,6 +32,11 @@ internal fun ownerReservationDecisions(messages: List<ChatMessage>): List<ChatMe
  *
  * Codex prompt: "so for campsite owner, when list is clicked, I want there to be options
  * for past reservations and active reservations"
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  *
  * @param messages Chat messages to look through
  * @param ownerID  The owner whose reservations to list
@@ -47,6 +57,11 @@ internal fun ownerReservationList(
         .sortedByDescending { it.reservationDates().maxOrNull() }
 
 /** Unique booked date strings from confirmed reservations.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  *
  * @param messages Chat messages to look through (filter to one campsite first for its dates)
  * @return The booked days as sorted "yyyy-MM-dd" strings, without duplicates

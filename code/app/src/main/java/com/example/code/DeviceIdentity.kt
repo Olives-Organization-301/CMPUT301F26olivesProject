@@ -23,6 +23,11 @@ object DeviceIdentity {
      * factory reset or the emulator's data is wiped). If the phone doesn't give one, falls back to
      * an ID saved for this install (kept apart from entrant_id, which changes on every login).
      *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param context Any context (the app context is used for storage)
      * @return The device ID, trimmed and lowercased
      */
@@ -41,6 +46,11 @@ object DeviceIdentity {
 
     /** True if [email] is this phone's device ID, i.e. the account was made with "Sign up with Device ID"
      *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param context Any context
      * @param email   The account's email (case and spaces are ignored)
      * @return False if [email] is blank or doesn't match
@@ -51,6 +61,11 @@ object DeviceIdentity {
     /**
      * The entrant ID saved on this install (the last account that logged in here). If none is
      * saved, a random ID is created and saved.
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param context Any context (the app context is used for storage)
      * @return The saved or new entrant ID
@@ -69,6 +84,11 @@ object DeviceIdentity {
      * Remembers which entrant is logged in on this install, so the app can log them back in
      * next time (see [getOrCreate]). Replaces any ID saved before.
      *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param context Any context (the app context is used for storage)
      * @param id      The logged-in entrant's user ID
      */
@@ -81,6 +101,11 @@ object DeviceIdentity {
     /**
      * wipes the saved ID from the device so when app
      * is restarted, it won't auto-login from the previous account
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param context Any context (the app context is used for storage)
      */

@@ -35,6 +35,7 @@ import com.example.code.classes.AppState
 import com.example.code.classes.Entrant
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import com.example.code.classes.HomeColors
 
 /** # Search Screen
  *  Implementation of the Entrants' Login screen as seen in the Figma.
@@ -43,28 +44,6 @@ import com.google.firebase.auth.auth
  *  Prompt: "How do I Correctly Replicate this login screen"
  *
  */
-
-/** The login screen's colours (one set for light mode, one for dark mode).
- *
- * @property gradient        Background gradient, left to right
- * @property title           Title text colour
- * @property subtitle        Subtitle text colour
- * @property footer          Footer text colour
- * @property primaryButton   "Sign up" button colour
- * @property primaryText     "Sign up" text colour
- * @property secondaryButton "Log in" button colour
- * @property secondaryText   "Log in" text colour
- */
-private data class HomeColors(//Holds all the color tokens for the login screen
-    val gradient: List<Color>,
-    val title: Color,
-    val subtitle: Color,
-    val footer: Color,
-    val primaryButton: Color,
-    val primaryText: Color,
-    val secondaryButton: Color,
-    val secondaryText: Color
-)
 
 private val LightColors = HomeColors(//sets the colors for light mode and dark modes
     gradient = listOf(Color(0xFFFFF8EE), Color(0xFFFDE8CB)),
@@ -95,6 +74,11 @@ private val Pink = Color(0xFFE91E63)
  * (Admin / Entrant / Owner) that goes to that role's login screen, in sign-up mode if
  * "Sign up" was pressed.
  * Note: the anonymous-sign-in form below it never opens, because nothing sets `selected` to true.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  *
  * @param navController Navigation controller used to open the role's login screen
  * @param appState      The shared app state
@@ -212,6 +196,11 @@ fun LoginScreen(
  * The login screen's layout: the "fyreserve." title, a banner card, the Sign up and
  * Log in buttons, and the footer. Kept separate from [LoginScreen] so previews can show it.
  *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
  * @param onSignUp        Called when "Sign up" is pressed
  * @param onLogIn         Called when "Log in" is pressed
  * @param onPrivacyPolicy Not used yet (the "Privacy policy" text isn't clickable)
@@ -328,6 +317,11 @@ fun LoginScreenContent(
 /**
  * A full-width rounded button on the login screen.
  *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
  * @param label     The button's text
  * @param container The button's colour
  * @param content   The text colour
@@ -358,6 +352,11 @@ private fun HomeButton(
 /**
  * Signs in to Firebase anonymously, then saves a new entrant under that anonymous user ID.
  *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
  * @param appState       The app state (its entrant database)
  * @param newUsername    The new entrant's username
  * @param newEmail       Their email
@@ -376,6 +375,11 @@ fun signUp(appState: AppState, newUsername: String, newEmail: String, newPhoneNu
 
 /**
  * Android Studio preview of the login screen in light mode.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  */
 @Preview(name = "Light Mode", showBackground = true, widthDp = 360, heightDp = 720)
 @Composable
@@ -385,6 +389,11 @@ fun LoginScreenLightPreview() {
 
 /**
  * Android Studio preview of the login screen in dark mode.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  */
 @Preview(name = "Dark Mode", showBackground = true, widthDp = 360, heightDp = 720)
 @Composable

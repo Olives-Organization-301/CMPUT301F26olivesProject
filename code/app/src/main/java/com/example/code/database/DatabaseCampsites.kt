@@ -1,4 +1,4 @@
-package com.example.code
+package com.example.code.database
 
 import android.os.Build
 import androidx.annotation.RequiresApi
@@ -19,6 +19,14 @@ import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.firestore
 import java.time.LocalDateTime
 import kotlin.random.Random
+import com.example.code.LotteryDrawRepository
+import com.example.code.SharedLotteryRepository
+import com.example.code.WaitlistJoinResult
+import com.example.code.canEditLottery
+import com.example.code.detailsPhoto
+import com.example.code.lotteryNow
+import com.example.code.waitlistGate
+import com.example.code.waitlistJoinResult
 
 /** Database of Campsites
  * represents every Campsite cached by the system, regardless of owner
@@ -29,6 +37,11 @@ import kotlin.random.Random
  * CampsiteOwners" displayed as how the logic for displaying collection "campsites" were in Admin
  *
  * The "campsites" collection is mirrored into [campsites] by a snapshot listener.
+ *
+ * I Used Opus 5.5 to document and Move this function
+ * Prompt: "Can you document and Move this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  *
  * @param db The Firestore instance (tests can pass their own)
  */
@@ -65,6 +78,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
     /** Builds one location from a map in a campsite's "coordinates" list.
      *  For older documents (a single map, or fields at the top level) [doc] supplies the fallbacks.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param coordMap One entry of the "coordinates" list (null for very old documents)
      * @param doc      The whole campsite document, used for older top-level fields (null to skip)
      * @return The location, with "Canada" / blank fields where nothing was stored
@@ -100,6 +118,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
      * (e.g. "Name", a single maxOccupancy number, a single coordinates map).
      * When [migrateLegacyFields] is true it also fixes old documents once: it saves default lottery
      * dates if there are none, and folds "activeLotteryList" into "waitingList".
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param doc                 The campsite document
      * @param migrateLegacyFields True to write those one-time fixes back to Firestore. Pass false inside
@@ -240,6 +263,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
     /**
      * Reads every campsite once and replaces the local list with them.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param onResult Called with every campsite that could be read (empty if the read failed)
      */
     @RequiresApi(Build.VERSION_CODES.O)
@@ -265,6 +293,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
      * Picks a random numeric ID (1 to 999,999) that no campsite uses yet, retrying on a clash.
      * If the check itself fails, the random ID is returned unchecked.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param onResult Called with the new ID
      */
     fun generateUniqueCampsiteID(onResult: (String) -> Unit) {
@@ -285,7 +318,12 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
     /**
      * Creates a campsite and its optional photo. When [saveRulesAsOwnerDefault] is true,
      * the same batch saves the published rules as the owner's template for new listings.
-     * See [AddEditCampsite] for the Codex prompt that introduced the template.
+     * See [com.example.code.AddEditCampsite] for the Codex prompt that introduced the template.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param campsite                The campsite to create (its ID is the document ID)
      * @param saveRulesAsOwnerDefault True to also save its rules as the owner's defaultCampsiteRules
@@ -323,6 +361,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
      *  Prompt: "US 02.01.02 As a campsite owner, I want to provide campsite details including
      *  name, location, description (amenities), maximum occupancy, map location, optional image, and tags."
      *  Implemented with Android Studio AI Agent.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param campsiteID         The campsite to edit
      * @param name               New name
@@ -372,6 +415,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
      * Saves a listing's name and photo in one transaction, and keeps the campsite's entry in the
      * "images" collection in step with it.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param campsiteID The campsite to edit
      * @param name       New name
      * @param image      New photo, "" to remove the photo, or null to keep the current one
@@ -404,12 +452,22 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
     /**
      * The campsite's document in the "images" collection ("campsite_<ID>").
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param campsiteID The campsite's ID
      */
     private fun campsiteImageRef(campsiteID: String) = imagesRef.document("campsite_$campsiteID")
 
     /**
      * The fields saved for a campsite's photo in the "images" collection.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param campsiteID The campsite's ID
      * @param ownerID    The campsite owner's ID
@@ -435,6 +493,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
      * Removes a campsite's photo: clears detailsImage and thumbnailImage and deletes its
      * "images" document, in one batch.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param campsiteID The campsite whose photo is removed
      * @return A Task that completes when the batch is saved
      */
@@ -451,6 +514,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
 
     /**
      * Saves a campsite's new name to Firestore. The Campsite object itself is not renamed.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param campsite The campsite to rename
      * @param newName  The new name
@@ -469,6 +537,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
 
     /**
      * Sets a campsite's rating, both on the object and in Firestore.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param campsite  The campsite to rate
      * @param newRating The new rating (out of 5)
@@ -495,6 +568,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
      *
      * Runs as a transaction that re-reads the campsite first, so it respects the latest
      * registration dates and waitlist cap. Campsites in a shared lottery are refused here.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param campsite   The campsite to join (updated locally if the join succeeds)
      * @param entrantID  The entrant joining
@@ -534,6 +612,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
      * If the campsite is in a shared lottery, the entrant leaves that lottery instead.
      * Leaving only works while registration is still open.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param campsite   The campsite to leave (updated locally if it succeeds)
      * @param entrantID  The entrant leaving
      * @param onComplete Called with true if they were removed
@@ -557,6 +640,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
     }
 
     /** Same as above, but only needs the campsite's ID (for when the Campsite object isn't loaded).
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param campsiteID The campsite to leave
      * @param entrantID  The entrant leaving
@@ -602,6 +690,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
     /** Removes an entrant's ID from the waitingList and finalList of every
      *  campsite that contains it. Called when an entrant deletes their profile so no campsite
      *  keeps a dangling ID.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param entrantID  The entrant being deleted
      * @param onComplete Called with true once every campsite is updated (or none had them)
@@ -649,6 +742,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
      * Deletes a campsite and its photo, and removes it from the local list.
      * Its reviews subcollection is not deleted.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param campsite The campsite to delete
      */
     fun deleteCampsite(campsite: Campsite) {
@@ -667,6 +765,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
      *
      * Refused if the caller isn't the owner, the campsite is in a shared lottery, or
      * [canEditLottery] says the new dates/cap don't fit the current waitlist.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param campsiteID The campsite to edit
      * @param ownerID    The owner making the change (must match the campsite's owner)
@@ -703,6 +806,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
      * Only the site's owner can offer an unassigned campsite to another owner's lottery.
      * Codex prompt: "so how can campsite owners basically collab" (US 02.04.08).
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param campsiteID The campsite to offer (or withdraw)
      * @param ownerID    The owner making the change (must match the campsite's owner)
      * @param offered    True to offer it to other owners' shared lotteries, false to withdraw it
@@ -724,12 +832,22 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
     /**
      * The campsite's "reviews" subcollection.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param campsiteID The campsite's ID
      */
     private fun reviews(campsiteID: String) = campsitesRef.document(campsiteID).collection("reviews")
 
     /**
      * Listens to a campsite's reviews (oldest first) and reports every change.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param campsiteID The campsite whose reviews to watch
      * @param onResult   Called with the reviews each time they change, or null if the listener failed
@@ -752,6 +870,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
     /** Recomputes the campsite's rating (out of 5) as the mean of all its reviews and saves it.
      *  Reviews store their rating out of 10, so each one is halved.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param campsiteID The campsite to update
      * @return A Task that completes when the new rating is saved (null if it has no rated reviews)
      */
@@ -766,6 +889,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
 
     /** Sets this entrant's vote on a review: 1 = upvote, -1 = downvote, 0 = remove their vote.
      *  An entrant can only be in one of the two lists at a time.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param review    The review being voted on
      * @param entrantID The entrant voting
@@ -783,6 +911,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
     /**
      * Posts an entrant's review, then refreshes the campsite's rating. Each entrant gets one
      * review per campsite (the document ID is their entrant ID).
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param review The review to post
      * @return A Task with true if it was posted, false if this entrant already reviewed the campsite
@@ -813,6 +946,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
     /**
      * Removes the star rating from a review (the text stays), then refreshes the campsite's rating.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param review The review whose rating is removed
      * @return A Task that completes when both are saved
      */
@@ -823,6 +961,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
 
     /**
      * Deletes a review and all its replies, then refreshes the campsite's rating.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param review The review to delete
      * @return A Task that completes when everything is saved
@@ -841,6 +984,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
     /**
      * Listens to the replies on one review (oldest first) and reports every change.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param review   The review whose replies to watch
      * @param onResult Called with the replies each time they change, or null if the listener failed
      * @return The listener registration; call remove() on it to stop listening
@@ -856,6 +1004,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
 
     /**
      * Posts a reply under a review.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param reply The reply to post
      * @return A Task with true if it was posted, false if the review no longer exists
@@ -876,6 +1029,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
     /**
      * Looks up one campsite by its ID (reads Firestore, not the local list).
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param campsiteID The campsite's ID
      * @param onResult   Called with the campsite, or null if it doesn't exist or the read failed
      */
@@ -893,6 +1051,11 @@ class DatabaseCampsites(private val db: FirebaseFirestore = Firebase.firestore) 
     /**
      * Finds every campsite owned by [ownerID]. Also checks the older owner field names, and
      * matches IDs saved as numbers. Note: campsites with no owner ID at all are included too.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param ownerID  The owner's user ID
      * @param onResult Called with their campsites (empty if the read failed)

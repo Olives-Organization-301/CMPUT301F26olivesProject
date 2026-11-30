@@ -2,9 +2,15 @@ package com.example.code.classes
 
 import android.os.Build
 import androidx.annotation.RequiresApi
-import com.example.code.DatabaseCampsites
+import com.example.code.database.DatabaseCampsites
 
 /** CampsiteOwner Class used to represent the campsite Owner Actor
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
  * @param username              username for User
  * @param email                 Email for User
  * @param userID                userID for identifying with User ID
@@ -32,6 +38,11 @@ class CampsiteOwner(
 
     /**
      * Asynchronously fetches all campsites owned by this CampsiteOwner from Firestore database.
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param databaseCampsites The campsite database to search
      * @param onResult          Called with this owner's campsites (empty if the read failed)

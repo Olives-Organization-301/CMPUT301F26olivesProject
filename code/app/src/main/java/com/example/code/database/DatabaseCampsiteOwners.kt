@@ -1,4 +1,4 @@
-package com.example.code
+package com.example.code.database
 
 import androidx.compose.runtime.mutableStateListOf
 import com.example.code.classes.CampsiteOwner
@@ -9,6 +9,11 @@ import com.google.firebase.firestore.SetOptions
 /** Database used to let campsite owners persist in the database
  *
  * The "CampsiteOwners" collection is mirrored into [campsiteOwners] by a snapshot listener.
+ *
+ * I Used Opus 5.5 to document and Move this function
+ * Prompt: "Can you document and Move this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  */
 class DatabaseCampsiteOwners {
     private val db = Firebase.firestore
@@ -38,6 +43,11 @@ class DatabaseCampsiteOwners {
     /**
      * Reads every campsite owner from Firestore once and replaces the local list with them.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param onResult Called with every owner (empty if the read failed)
      */
     fun fetchAllOwners(onResult: (List<CampsiteOwner>) -> Unit) {
@@ -61,6 +71,11 @@ class DatabaseCampsiteOwners {
      * Adds an owner to the local list (if they aren't already in it) and saves them to Firestore,
      * using their user ID as the document ID.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param campsiteOwner The owner to add
      */
     fun addCampsiteOwner(campsiteOwner: CampsiteOwner) {
@@ -74,6 +89,11 @@ class DatabaseCampsiteOwners {
      * Saves an owner's changes. Uses a merge, so fields that aren't on the object
      * (e.g. defaultCampsiteRules) are kept.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param owner The owner with their updated fields
      */
     fun updateCampsiteOwner(owner: CampsiteOwner) {
@@ -86,6 +106,11 @@ class DatabaseCampsiteOwners {
 
     /**
      * Changes an owner's username, both locally and in Firestore (merged, other fields are kept).
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param campsiteOwner The owner to rename (its username is changed in place)
      * @param newUsername   The new username
@@ -103,6 +128,11 @@ class DatabaseCampsiteOwners {
      * Removes an owner from the local list and deletes their Firestore document.
      * Their campsites and images are not deleted here.
      *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param campsiteOwner The owner to delete (matched by user ID)
      */
     fun deleteCampsiteOwner(campsiteOwner: CampsiteOwner) {
@@ -111,6 +141,11 @@ class DatabaseCampsiteOwners {
     }
 
     /** Loads the template saved by this owner's last successful campsite creation.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param ownerID The owner's user ID
      * @return A Task with the owner's saved rules (empty if they have none)
@@ -125,6 +160,11 @@ class DatabaseCampsiteOwners {
      * Looks up one owner by ID, then attaches their latest profile picture from the "images"
      * collection (images tied to a campsite are skipped). If the image lookup fails, the owner
      * is still returned, just without a picture.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param ownerID  The owner's user ID (their Firestore document ID)
      * @param onResult Called with the owner, or null if they don't exist or the read failed
@@ -169,6 +209,11 @@ class DatabaseCampsiteOwners {
      * Looks up an owner by email (used for logging in). The comparison ignores case and spaces,
      * and also checks the older "Email" field. A match is then fully loaded with
      * [searchCampsiteOwner] so it includes their profile picture.
+     *
+     * I Used Opus 5.5 to document and Move this function
+     * Prompt: "Can you document and Move this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param email    The email to search for
      * @param onResult Called with the matching owner, or null if none matches or the read failed

@@ -125,29 +125,8 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.UUID
-
-/**
- * The owner dashboard's colours (one set for light mode, one for dark mode).
- *
- * @property gradient        Background gradient, left to right
- * @property title           Title text colour
- * @property subtitle        Secondary text colour
- * @property footer          Footer text colour
- * @property primaryButton   Main button colour
- * @property primaryText     Text colour on main buttons
- * @property secondaryButton Secondary button colour
- * @property secondaryText   Text colour on secondary buttons
- */
-data class OwnerThemeColors(
-    val gradient: List<Color>,
-    val title: Color,
-    val subtitle: Color,
-    val footer: Color,
-    val primaryButton: Color,
-    val primaryText: Color,
-    val secondaryButton: Color,
-    val secondaryText: Color
-)
+import com.example.code.classes.OwnerThemeColors
+import com.example.code.classes.SharedLottery
 
 private val OwnerLightColors = OwnerThemeColors(
     gradient = listOf(Color(0xFFFFF8EE), Color(0xFFFDE8CB)),
@@ -853,6 +832,11 @@ fun CampsiteOwnerMainScreen(
 
 /** Codex prompt: "so for campsite owner, when list is clicked, I want there to be options for past reservations and active reservations"
  *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
  * @param messages      Every chat message (reservations are read from these)
  * @param ownerID       The logged-in owner
  * @param campsiteNames campsiteID -> name, for the rows
@@ -937,6 +921,11 @@ private fun OwnerReservationListDialog(
  * Dialog for creating a campsite or editing its owner-provided details.
  * Supports US 02.01.01 (register a campsite) and US 02.01.02–02.01.03 (provide and update
  * its name, location, amenities, occupancy, map coordinates, optional image, tags, and rules).
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  *
  * @param title        Heading shown at the top (e.g. "Add Campsite" or "Edit Campsite")
  * @param initial      The campsite being edited, or null to create a new one
@@ -1229,6 +1218,11 @@ fun AddEditCampsite(
  * Codex prompts: "work on user stories 2.04.07, 2.04.06, 2.05.01, how would the idea be implemented first"
  * and "work on it then, and make the test cases, and then document the code with the necessary prompts"
  *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
  * @param campsite        The campsite whose lottery is being edited
  * @param liveCampsite    The same campsite from the live listener (newest waitlist), or null
  * @param group           Its shared lottery, or null if it isn't in one
@@ -1419,14 +1413,29 @@ private fun LotteryDialog(
 
 /**
  * This date-time as epoch milliseconds in the phone's time zone (what the date picker uses).
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  */
 private fun LocalDateTime.pickerMillis() = atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 /**
  * Epoch milliseconds from the date picker, as a date in the phone's time zone.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  */
 private fun Long.pickerDate() = Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault()).toLocalDate()
 
 /** The picked stay dates as one range covering both whole days (null until both are picked)
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  *
  * @param startMillis The picked first day, in milliseconds (null if not picked)
  * @param endMillis   The picked last day, in milliseconds (null if not picked)
@@ -1440,6 +1449,11 @@ private fun stayRange(startMillis: Long?, endMillis: Long?): Pair<LocalDateTime,
 
 /** The location line on the owner's cards: the main location's city
  *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
  * @return The main location's city, or "Location" if it has none
  */
 private fun Campsite.ownerLocation(): String =
@@ -1450,6 +1464,11 @@ private fun Campsite.ownerLocation(): String =
  *
  * Codex prompt: "just have one version of the UI, the one that has sign up and login and each
  * of entrant, owner and admin, and include the QR bitmap helper again"
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  *
  * @param campsiteID The campsite's ID (what scanning the code gives you)
  * @return The QR code image
@@ -1466,6 +1485,11 @@ internal fun createCampsiteQrBitmap(campsiteID: String): Bitmap {
 /**
  * Shows a QR code for [data] (made once per value with [createCampsiteQrBitmap]).
  *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
  * @param data     The text to encode (a campsite ID)
  * @param modifier Layout modifier for the image
  */
@@ -1477,6 +1501,11 @@ fun QRCodeImage(data: String, modifier: Modifier = Modifier) {
 
 /**
  * Opens Android's date picker, starting on today.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  *
  * @param context       Context used to show the dialog
  * @param minDateMillis Earliest day that can be picked, in milliseconds (null for no limit)
@@ -1558,6 +1587,11 @@ fun NotificationDialog(
     /**
      * Everyone on this campsite's waitlist, plus its shared lottery's entrants if it's in one.
      *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @return The entrant IDs, without duplicates
      */
     fun waitlistEntrantIDs(): List<String> {
@@ -1571,6 +1605,11 @@ fun NotificationDialog(
     // reads these, so every alert an owner sends shows up there.
     /**
      * Saves one Alert per entrant, for the admin's notification log.
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param entrantIDs The entrants the alert went to
      * @param owner      The sender's name
@@ -1592,6 +1631,11 @@ fun NotificationDialog(
     /**
      * Sends the notification to everyone on the waitlist as a chat message, and logs it with
      * [CreateAlert].
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param title Optional title (put on the first line of the message)
      * @param body  The message text

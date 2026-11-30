@@ -18,6 +18,11 @@ import com.example.code.ui.theme.CodeTheme
  *
  * isTestMode: set to true in UI tests so the Activity shows nothing and the test can call
  * setContent itself with mock databases.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  */
 @RequiresApi(Build.VERSION_CODES.O)
 class MainActivity : ComponentActivity() {
@@ -27,6 +32,11 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Draws edge to edge and sets up the app's content (skipped in test mode).
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param savedInstanceState Android's saved state (not used directly)
      */

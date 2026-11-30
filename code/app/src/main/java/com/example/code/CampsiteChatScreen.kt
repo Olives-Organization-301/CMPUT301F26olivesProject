@@ -42,6 +42,7 @@ import com.example.code.classes.Entrant
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.example.code.classes.SharedLottery
 
 /** # Campsite Chat Screen
  *  Implementation of US 02.12.01: Campsite owner messaging a user who is reserving their campsite.
@@ -64,6 +65,11 @@ private val SubtitleColor = Color(0xFF666666)
  * Builds one thread per entrant and owned campsite from registrations, bookings and shared
  * lottery entrants. Deduplication keeps an entrant registered through two lists in one row.
  * The owner filter prevents a collaborator from seeing another owner's campsite messages.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  *
  * @param ownerID   The logged-in owner, or null (then there are no threads)
  * @param campsites Every loaded campsite (only this owner's are used)
@@ -102,6 +108,11 @@ internal fun ownerMessageThreads(
  * [ownerMessageThreads]); tapping a row opens that conversation in [OwnerChatThread].
  * The phone's back button returns from a conversation to the list. Shows nothing useful
  * unless an owner is logged in.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  *
  * @param navController Navigation controller (the Back button leaves the screen)
  * @param appState      The app state (the logged-in owner, campsites, entrants and chat)
@@ -181,6 +192,11 @@ fun CampsiteChatScreen(
 /**
  * One conversation between the owner and an entrant: the messages (scrolled to the newest)
  * and a text box to reply.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  *
  * @param campsiteName The campsite's name, shown in the header
  * @param ownerName    The owner's name, shown in the header and used as the sender
@@ -298,6 +314,11 @@ private fun OwnerChatThread(
 /**
  * One message as a dark bubble with "sender-time" above it. Messages from the campsite
  * (the owner, or automated ones) are on the right, the entrant's on the left.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  *
  * @param message The message to show
  */

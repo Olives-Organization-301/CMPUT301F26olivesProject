@@ -41,6 +41,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.core.graphics.scale
+import com.example.code.classes.PhotoPicker
 
 internal fun Campsite?.thumbnailPhoto(): String? =
     this?.getThumbnailImage()?.takeIf { it.isNotBlank() } ?: this?.getDetailsImage()
@@ -174,12 +175,6 @@ internal fun rememberPhotoPicker(onPhoto: (String) -> Unit): PhotoPicker {
         }
     )
 }
-
-internal data class PhotoPicker(
-    val processing: Boolean,
-    val takePhoto: () -> Unit,
-    val choosePhoto: () -> Unit
-)
 
 // Slightly desaturated (1 = original colours, 0 = greyscale)
 // Desaturate value

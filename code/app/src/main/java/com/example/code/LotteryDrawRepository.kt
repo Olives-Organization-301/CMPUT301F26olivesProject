@@ -25,20 +25,20 @@ import java.time.LocalDateTime
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.random.Random
-
-/**
- * A lottery that is due to be drawn (or still has results to deliver).
- *
- * @property id     The campsite ID (solo lottery) or shared lottery ID
- * @property shared True for a shared lottery ("lotteries" collection), false for one campsite
- */
-internal data class LotteryDrawTarget(val id: String, val shared: Boolean)
+import com.example.code.classes.SharedLottery
+import com.example.code.classes.LotteryDrawTarget
+import com.example.code.classes.Delivery
 
 /** All participating owners may process a shared draw; entrants may process one they entered.
  * Codex prompts: "work on 2.04.08" and "check it correct if it works properly we are going to present with all devices online".
  *
  * Finds the lotteries this user should help draw: ones whose registration has closed but
  * aren't drawn yet, or ones that were drawn but whose results haven't all been delivered.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  *
  * @param userID    The logged-in user
  * @param owner     True if they're a campsite owner (owners process their own listings,
@@ -72,6 +72,11 @@ internal fun dueLotteryTargets(
  * While the app is in the foreground, checks every 15 seconds for lotteries that are due
  * (see [dueLotteryTargets]) and draws them / delivers their results. A failed target is
  * logged and retried on the next check. Does nothing unless an owner or entrant is logged in.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  *
  * @param appState  The app state (the logged-in user and the loaded listings)
  * @param lifecycle The screen's lifecycle; checks pause while the app is in the background
@@ -107,6 +112,11 @@ internal fun ForegroundLotteryDrawEffect(appState: AppState, lifecycle: Lifecycl
 /**
  * Picks this shared lottery's winners at random from its entrants.
  *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
  * @param now    The current time, from [lotteryNow]
  * @param random Source of randomness (tests can pass a seeded one)
  * @return Up to winnerCount winners, or null if it's already drawn or registration hasn't closed
@@ -119,6 +129,11 @@ internal fun SharedLottery.drawWinners(now: LocalDateTime, random: Random = Rand
 
 /**
  * Builds the automated result message for every entrant of a shared lottery.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  *
  * @param lottery  The shared lottery
  * @param name     The lottery's display name (shown as the sender)
@@ -150,6 +165,11 @@ internal fun sharedLotteryMessages(
 
 /** Stable across devices and compatible with result IDs from the earlier Cloud Function.
  *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
  * @param message The result message
  * @param drawnAt When the lottery was drawn, in milliseconds
  * @return "lottery-" + a SHA-256 hash of the listing, draw time, entrant and location, so
@@ -168,6 +188,11 @@ internal fun lotteryResultMessageID(message: ChatMessage, drawnAt: Long): String
  * live listing at close. A committed draw survives a restart, and stable message IDs
  * allow delivery to resume without sending duplicate results.
  *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
  * @param db            The Firestore instance
  * @param parseCampsite Turns a campsite document into a [Campsite] (the Boolean says whether
  *                      one-time legacy fixes may be written; always false here)
@@ -180,14 +205,6 @@ internal class LotteryDrawRepository(
     private val parseShared: (DocumentSnapshot) -> SharedLottery?,
 ) {
     /**
-     * Result messages waiting to be delivered for one draw.
-     *
-     * @property drawnAt  When the lottery was drawn, in milliseconds
-     * @property messages The result messages to deliver
-     */
-    private data class Delivery(val drawnAt: Long, val messages: List<ChatMessage>)
-
-    /**
      * Draws one lottery (if it's due) and delivers its results.
      * 1. A transaction re-reads the listing. If it was already drawn but its results are still
      *    pending, the same results are rebuilt from the saved winners; otherwise it draws now and
@@ -195,6 +212,11 @@ internal class LotteryDrawRepository(
      * 2. Messages are written in batches of 40 with stable IDs, so a retry never duplicates them.
      * 3. Once everything is delivered, lotteryNotificationsPending is cleared.
      * Several devices can run this at once safely; only one draw is ever committed.
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param target The lottery to process
      * @param userID The logged-in user (must be its owner or one of its entrants)
@@ -275,6 +297,11 @@ internal class LotteryDrawRepository(
      * For shared lotteries, losers also have the anchor campsite removed from their Active
      * Campsites and Waiting List.
      *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param ref     The lottery's document (campsite or shared lottery)
      * @param drawnAt When it was drawn, in milliseconds
      * @param batch   The messages to write (at most 40)
@@ -302,6 +329,11 @@ internal class LotteryDrawRepository(
     /**
      * True if this listing still has undelivered results for the draw at [drawnAt].
      *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
+     *
      * @param drawnAt When the draw happened, in milliseconds
      */
     private fun DocumentSnapshot.pendingDraw(drawnAt: Long) =
@@ -309,6 +341,11 @@ internal class LotteryDrawRepository(
 
     /**
      * Reads a list of entrant IDs from this document.
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param field The field name, e.g. "lotteryDrawEntrants"
      * @return The IDs (empty if the field is missing)
@@ -319,6 +356,11 @@ internal class LotteryDrawRepository(
     /**
      * Whether this user may process the lottery: its owner, or one of its entrants (including
      * the entrant list saved when it was drawn).
+     *
+     * I Used Opus 5.5 to document this function
+     * Prompt: "Can you document this function?"
+     * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+     * Date: Nov, 29, 2026
      *
      * @param userID   The logged-in user
      * @param owner    True if the user is a campsite owner
@@ -333,6 +375,11 @@ internal class LotteryDrawRepository(
 
 /**
  * Suspends until this Firebase Task finishes.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
  *
  * @return The Task's result
  * @throws Exception the Task's error if it failed

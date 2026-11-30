@@ -64,6 +64,7 @@ import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Date
 import java.util.Locale
+import com.example.code.classes.ConversationSummary
 
 /** Messages Screen
  * Shows the entrant's conversations with campsites (one per campsite). Opening one shows the
@@ -152,22 +153,6 @@ fun EntrantMessagesScreen(
         )
     }
 }
-
-/** One row in the conversation list. [latest] is null if nobody has messaged yet.
- * Date: November 22, 2026
- * Prompt: "Make a message board for me"
- * Model: Opus 5.5
- * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
- *
- * @param campsiteID ID of the campsite the conversation is with
- * @param campsiteName campsite name shown in the row
- * @param latest the conversation's most recent message, or null if nobody has messaged yet
- */
-private data class ConversationSummary(
-    val campsiteID: String,
-    val campsiteName: String,
-    val latest: ChatMessage?
-)
 
 /** The list of conversations: campsite name and its latest message
  *
