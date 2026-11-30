@@ -1,5 +1,7 @@
 package com.example.code
 
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,7 +34,25 @@ import com.example.code.classes.Campsite
 import com.example.code.classes.Entrant
 import com.example.code.classes.Review
 import com.example.code.classes.ReviewReply
+import com.example.code.database.DatabaseCampsites
 
+/**
+ * The Reviews tab on a campsite's details screen. Lists the campsite's reviews live (highest
+ * net votes first) with their replies. A logged-in entrant who hasn't reviewed it yet gets a
+ * 1-5 star rating and a box to write a review. If the saved rating doesn't match the reviews,
+ * it's recalculated once they load.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param campsite  The campsite (nothing is shown while it's null)
+ * @param entrant   The logged-in entrant, or null (then reviews are read-only)
+ * @param database  The campsite database (reviews, replies, votes)
+ * @param textColor Text colour, to match the details screen's background
+ */
+@RequiresApi(Build.VERSION_CODES.O)
 @Composable
 internal fun CampsiteReviewsTab(
     campsite: Campsite?,
@@ -96,6 +116,20 @@ internal fun CampsiteReviewsTab(
     }
 }
 
+/**
+ * One review: author, stars, text, vote buttons and replies (loaded live). A logged-in
+ * entrant can open a box to reply.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param review    The review to show
+ * @param entrant   The logged-in entrant, or null (then they can't reply or vote)
+ * @param database  The campsite database (replies and votes)
+ * @param textColor Text colour
+ */
 @Composable
 private fun ReviewCard(review: Review, entrant: Entrant?, database: DatabaseCampsites, textColor: Color) {
     var replies by remember { mutableStateOf<List<ReviewReply>?>(emptyList()) }
@@ -140,7 +174,18 @@ private fun ReviewCard(review: Review, entrant: Entrant?, database: DatabaseCamp
 }
 
 /** Upvote / score / downvote column shown on the right side of a review.
- *  Tapping your current vote again removes it. You can't vote on your own review. */
+ *  Tapping your current vote again removes it. You can't vote on your own review.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param review    The review being voted on
+ * @param entrant   The logged-in entrant, or null (voting is disabled)
+ * @param database  The campsite database that saves the vote
+ * @param textColor Colour of the score and unselected arrows
+ */
 @Composable
 private fun ReviewVotes(review: Review, entrant: Entrant?, database: DatabaseCampsites, textColor: Color) {
     val myID = entrant?.getUserID()
@@ -167,6 +212,22 @@ private fun ReviewVotes(review: Review, entrant: Entrant?, database: DatabaseCam
     }
 }
 
+/**
+ * A text box and a post button, used for both reviews and replies (up to 2,000 characters).
+ * Shows "Could not post" if saving fails, and clears the text once it's saved.
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param label     The text box's label, e.g. "Write a review"
+ * @param action    The button's text, e.g. "Post review" (also picks the button colour)
+ * @param ready     False to keep the button disabled (e.g. no star rating picked yet)
+ * @param textColor Colour of the error message
+ * @param onPost    Called with the trimmed text and a callback; call it with true once saved,
+ *                  or false if it failed
+ */
 @Composable
 private fun ReviewComposer(
     label: String,

@@ -36,6 +36,9 @@ import org.junit.runner.RunWith
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import com.example.code.database.DatabaseCampsites
+import com.example.code.database.DatabaseChat
+import com.example.code.database.DatabaseEntrants
 
 /** Test Entrant Reservations List Screen
  * Uses MockK in order to Simulate the database without adding actual Data.
@@ -140,6 +143,18 @@ class EntrantReservationsListTest {
         }
         every { entrants.removeEntrantCampsite(any(), any(), any()) } answers {
             firstArg<Entrant>().removeCampsite(secondArg(), thirdArg())
+        }
+        every { entrants.cancelSoloReservation(any(), any(), any(), any()) } answers {
+            val current = firstArg<Entrant>()
+            val site = secondArg<Campsite?>()
+            val campsiteID = thirdArg<String>()
+            val decisions = chat?.conversation(campsiteID, current.getUserID()).orEmpty()
+            val cancellations = reservationCancellationMessages(decisions, site)
+            if (cancellations.isNotEmpty()) {
+                cancellations.forEach { chat?.addMessage(it) }
+                current.removeCampsite(RESERVED_CAMPSITES, campsiteID)
+            }
+            arg<(Boolean) -> Unit>(3)(cancellations.isNotEmpty())
         }
 
         val campsites = mockk<DatabaseCampsites>(relaxed = true)
@@ -497,5 +512,22 @@ class EntrantReservationsListTest {
         composeTestRule.onNodeWithText("Reservation Declined").assertIsNotEnabled()
         val chatOrder = chat.conversation("c_1", "e_1").map { it.type }
         assertEquals(listOf(LOTTERY_WON, RESERVATION_CONFIRMED, RESERVATION_DECLINED), chatOrder)
+    }
+
+    /** An unsynced conversation must not make a reserved campsite disappear. */
+    @Test
+    fun cancellationWithoutLoadedDecisionKeepsReservation() {
+        val john = entrantExample().apply {
+            removeCampsite(ACTIVE_CAMPSITES, c1.campsiteID)
+            addCampsite(RESERVED_CAMPSITES, c1.campsiteID)
+        }
+        openReservations(john, listOf(entrantExample2()))
+        // Use the same empty-chat condition as an incomplete Firestore snapshot.
+        selectList("Reserved Campsites")
+        assertCardShown(c1)
+        composeTestRule.onAllNodesWithText("✕")[1].performClick()
+        composeTestRule.waitForIdle()
+        assertCardShown(c1)
+        assertTrue(c1.campsiteID in john.getCampsiteLists()[RESERVED_CAMPSITES].orEmpty())
     }
 }

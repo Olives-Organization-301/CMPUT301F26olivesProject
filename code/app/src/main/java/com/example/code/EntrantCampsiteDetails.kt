@@ -65,13 +65,19 @@ import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 import androidx.compose.ui.platform.LocalLocale
+import com.example.code.classes.SharedLottery
 
 // TODO: DELETE these colours. We want colour choices to be in ui.Theme
 private val ScreenBackground = Color(0xFFFDF8F3)
 private val ButtonPurple = Color(0xFF6750A4)
 
 /** Campsite Details Screen
- * Show the Details of the Screen
+ * Shows the campsite the entrant picked (appState.viewingCampsiteID): a header with its name and
+ * location, a Details tab and a Reviews tab, and buttons to join or leave the waiting list, active
+ * lottery or shared lottery, and to see the campsite's available dates on a calendar.
+ * Joining first shows the campsite's rules ([CampsiteRulesDialog]); every join or leave attempt
+ * ends with a confirmation popup ([JoinWaitingListDialog] / [LeaveWaitingListDialog]).
+ *
  * I Used Sonnet 5.0 in order to make the basic GUI Structure
  * Prompt: "Can you make the GUI based on this screen?"
  * Conversation: https://claude.ai/share/2b8f9dba-e685-463b-b161-acccbf698b8a
@@ -81,15 +87,16 @@ private val ButtonPurple = Color(0xFF6750A4)
  * Conversation: https://claude.ai/share/fbdd45b9-ed51-42b6-a072-85a9fb6f5d32
  * Date: Nov 13, 2026
  * I used Opus 5.5 In order add popups to indicate joining/leaving a list
- * Pormpt: "Can you add a few dialogue boxes for joining/leaving a lottery?"
+ * Prompt: "Can you add a few dialogue boxes for joining/leaving a lottery?"
  * Conversation: https://claude.ai/share/ae294592-b4fe-497b-86a9-a45c32b331e2
  * Date: Nov 20, 2026
  * Adding Image, extra widgets and other stuff comes here
  * Conversation: https://claude.ai/share/e282e67a-f3db-4225-b23d-1cadc614a63f
  * Date: Nov 20, 2026
  *
- * @param navController control screen switching
- * @param appState control current App State
+ * @param navController used to leave the screen (the ✕ button pops the back stack)
+ * @param appState current app state; supplies the signed-in entrant's ID, the campsite being
+ *        viewed, and the database helpers for campsites, entrants, owners and shared lotteries
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @RequiresApi(Build.VERSION_CODES.O)
@@ -167,14 +174,16 @@ fun CampsiteDetailsScreen(
     /**
      * isSaving:                A Boolean that prevents a User requesting something to firebase
      *                          while it's doing something
+     * showRulesDialog:         Shows the campsite's rules, which must be agreed to before joining
      * showJoinDialog:          Shows Dialogue box of you joining
-     * joinSucceeded:           Confirmation Boolean from Firestone to make sure Entrant's joining
-     *                          is saved within the Firestone Database
+     * joinSucceeded:           Confirmation Boolean from Firestore to make sure Entrant's joining
+     *                          is saved within the Firestore Database
+     * joinError:               Why joining failed (full, closed, not open), shown in the join popup
      * showLeaveDialog:         Shows Leaving Dialogue
-     * leaveSucceeded:          Ensures Firesstone DB has removed Entrant from the list
+     * leaveSucceeded:          Ensures Firestore DB has removed Entrant from the list
      * showDatesDialog:         Shows the Calendar for vacation Dates
-     * joinedActiveLottery:     If lottery is active, check that firestone has cached joining it
-     * leftActiveLottery:       If lottery is active, check that firestone has cached leaving it
+     * joinedActiveLottery:     If lottery is active, check that Firestore has cached joining it
+     * leftActiveLottery:       If lottery is active, check that Firestore has cached leaving it
      */
     var isSaving by remember { mutableStateOf(false) }
     var showRulesDialog by remember(campsite, entrant) { mutableStateOf(false) }
@@ -516,9 +525,15 @@ fun CampsiteDetailsScreen(
     }
 }
 
-/** First location as "Country, Province, City", plus how many other locations there are
- * Model: Opus 5.5
- * Date: 
+/** Builds the location line shown under the campsite's name: the first location as
+ * "Country, Province, City", plus how many other locations there are
+ * I used Opus 5.5 In order to make a summary
+ * Prompt: "Can you add a few dialogue boxes for joining/leaving a lottery?"
+ * Conversation: https://claude.ai/share/ae294592-b4fe-497b-86a9-a45c32b331e2
+ * Date: Nov 20, 2026
+ *
+ * @param campsite the campsite whose locations are summarized
+ * @return the location summary, from [Campsite.getLocationSummary]
  */
 private fun locationText(campsite: Campsite): String = campsite.getLocationSummary()
 
@@ -530,6 +545,14 @@ private fun locationText(campsite: Campsite): String = campsite.getLocationSumma
  * rules and policies, and they have to scroll to the bottom, and then click agree and if they
  * choose to decline, let the campsite be there but its just a glorified back function and
  * they are not registered in the campsite's registration"
+ *
+ * @param campsiteName campsite name shown in the dialog title
+ * @param rules the campsite's rules and policies; blank entries are skipped, and a placeholder
+ *        message is shown if none are left
+ * @param onDecline called when Decline is pressed or the dialog is dismissed; the entrant is not
+ *        registered
+ * @param onAgree called when Agree is pressed; Agree is only enabled once the entrant has scrolled
+ *        to the bottom of the rules
  */
 @Composable
 internal fun CampsiteRulesDialog(
@@ -566,8 +589,18 @@ internal fun CampsiteRulesDialog(
     )
 }
 
-/** Details tab: owner, lottery dates, rating, occupancy, location and description
-
+/** Details tab: owner's username, registration open/close dates, rating, max occupancy,
+ * location(s) and description. A shared lottery's dates are shown instead of the campsite's own
+ * dates when the campsite belongs to one.
+ * I used Opus 5.5 In order to make a calendar
+ * Prompt: "Can you add a few dialogue boxes for joining/leaving a lottery?"
+ * Conversation: https://claude.ai/share/ae294592-b4fe-497b-86a9-a45c32b331e2
+ * Date: Nov 20, 2026
+ *
+ * @param campsite campsite being shown, or null while it loads (its fields are left blank)
+ * @param group the shared lottery this campsite belongs to, or null if it runs its own lottery
+ * @param owner the campsite's owner, or null while it loads
+ * @param rating the campsite's average rating out of 5, or null if it has no reviews yet
  */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
@@ -629,19 +662,36 @@ internal val CalendarHighlight = Color(0xFFBBDEFB)
 /** Test hook: true when a calendar day is drawn highlighted */
 val DayHighlightedKey = SemanticsPropertyKey<Boolean>("DayHighlighted")
 var SemanticsPropertyReceiver.dayHighlighted by DayHighlightedKey
+/** Test hook: the background colour a calendar day is drawn with */
 val DayBackgroundColorKey = SemanticsPropertyKey<Color>("DayBackgroundColor")
 var SemanticsPropertyReceiver.dayBackgroundColor by DayBackgroundColorKey
+/** Test hook: the text colour a calendar day is drawn with */
 val DayTextColorKey = SemanticsPropertyKey<Color>("DayTextColor")
 var SemanticsPropertyReceiver.dayTextColor by DayTextColorKey
 
-/** True if [date] falls inside any start/end pair (both ends included) */
+/** Checks whether a date falls inside any of a campsite's available date ranges (both ends included)
+ *
+ * @param date the day to check
+ * @param ranges available date ranges as start/end pairs; only the date part of each is compared
+ * @return true if [date] is inside at least one range, false otherwise
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 fun isDateAvailable(date: LocalDate, ranges: List<Pair<LocalDateTime, LocalDateTime>>): Boolean =
     ranges.any { (start, end) ->
         !date.isBefore(start.toLocalDate()) && !date.isAfter(end.toLocalDate())
     }
 
-/** Popup that shows the campsite's available dates on a calendar */
+/** Popup that shows the campsite's available dates on a calendar ([AvailableDatesCalendar]).
+ * Shows a note above the calendar when no dates have been set.
+ * I used Opus 5.5 In order to make a calendar
+ * Prompt: "Can you add a few dialogue boxes for joining/leaving a lottery?"
+ * Conversation: https://claude.ai/share/ae294592-b4fe-497b-86a9-a45c32b331e2
+ * Date: Nov 20, 2026
+ *
+ * @param ranges available date ranges as start/end pairs
+ * @param onDismiss called when Close is pressed or the dialog is dismissed
+ * @param title dialog title (defaults to "Available Dates")
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
 fun AvailableDatesDialog(
@@ -672,6 +722,15 @@ fun AvailableDatesDialog(
  *  Opens on the month of the earliest pair (or the current month if there are none).
  *  Each day has the test tag "calendarDay_<yyyy-MM-dd>".
  *  TLDR: The function that colours the Dates
+ * I used Opus 5.5 In order to make a calendar
+ * Prompt: "Can you add a few dialogue boxes for joining/leaving a lottery?"
+ * Conversation: https://claude.ai/share/ae294592-b4fe-497b-86a9-a45c32b331e2
+ * Date: Nov 20, 2026
+ *
+ * @param ranges available date ranges as start/end pairs; each is drawn as a highlighted band
+ * @param modifier modifier applied to the calendar's outer column
+ * @param initialMonth month shown first; defaults to the month of the earliest range, or the
+ *        current month if there are none
  */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
@@ -751,7 +810,17 @@ fun AvailableDatesCalendar(
 }
 
 /** One day cell. Highlighted days join into a band; the band is rounded where a pair
- *  starts or ends (and at the edges of a week or month so it doesn't look cut off). */
+ *  starts or ends (and at the edges of a week or month so it doesn't look cut off).
+ * I used Opus 5.5 In order to make a calendar
+ * Prompt: "Can you add a few dialogue boxes for joining/leaving a lottery?"
+ * Conversation: https://claude.ai/share/ae294592-b4fe-497b-86a9-a45c32b331e2
+ * Date: Nov 20, 2026
+ *
+ * @param date the day this cell shows
+ * @param ranges available date ranges, used to decide whether this day and the days on either
+ *        side of it are highlighted
+ * @param modifier modifier for the cell (the calendar passes a weight so 7 cells fill a row)
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
 private fun CalendarDay(
@@ -804,14 +873,18 @@ private fun CalendarDay(
     }
 }
 
-/** Popup shown after an entrant tries to join a campsite's waiting list.
- * @param success: whether both database writes succeeded
- * @param campsiteName: name shown in the message (falls back to "this campsite")
- * @param onDismiss: called when OK is pressed or the dialog is dismissed
+/** Popup shown after an entrant tries to join a campsite's waiting list or active lottery.
  * I used Opus 5.5 In order add popups to indicate joining/leaving a list
- * Pormpt: "Can you add a few dialogue boxes for joining/leaving a lottery?"
+ * Prompt: "Can you add a few dialogue boxes for joining/leaving a lottery?"
  * Conversation: https://claude.ai/share/ae294592-b4fe-497b-86a9-a45c32b331e2
  * Date: Nov 20, 2026
+ *
+ * @param success whether both database writes succeeded
+ * @param campsiteName name shown in the message (falls back to "this campsite")
+ * @param onDismiss called when OK is pressed or the dialog is dismissed
+ * @param activeLottery true when joining the active lottery instead of the waiting list
+ * @param failureMessage shown instead of the generic error when joining fails for a known reason
+ *        (e.g. "Waitlist is full")
  */
 @Composable
 fun JoinWaitingListDialog(
@@ -848,14 +921,16 @@ fun JoinWaitingListDialog(
     )
 }
 
-/** Popup shown after an entrant tries to leave a campsite's waiting list.
- * @param success: whether removing the entrant from the waiting list succeeded
- * @param campsiteName: name shown in the message (falls back to "this campsite")
- * @param onDismiss: called when OK is pressed or the dialog is dismissed
+/** Popup shown after an entrant tries to leave a campsite's waiting list or active lottery.
  * I used Opus 5.5 In order add popups to indicate joining/leaving a list
- * Pormpt: "Can you add a few dialogue boxes for joining/leaving a lottery?"
+ * Prompt: "Can you add a few dialogue boxes for joining/leaving a lottery?"
  * Conversation: https://claude.ai/share/ae294592-b4fe-497b-86a9-a45c32b331e2
  * Date: Nov 20, 2026
+ *
+ * @param success whether removing the entrant from the list succeeded
+ * @param campsiteName name shown in the message (falls back to "this campsite")
+ * @param onDismiss called when OK is pressed or the dialog is dismissed
+ * @param activeLottery true when leaving the active lottery instead of the waiting list
  */
 @Composable
 fun LeaveWaitingListDialog(

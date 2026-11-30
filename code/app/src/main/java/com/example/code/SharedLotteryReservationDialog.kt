@@ -21,8 +21,24 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.code.classes.AppState
 import java.time.LocalDate
+import com.example.code.classes.SharedLottery
 
-/** US 01.04.02 and 02.11.01. A shared winner picks one campsite and agrees to its own rules. */
+/** US 01.04.02 and 02.11.01. A shared winner picks one campsite and agrees to its own rules.
+ *
+ * Step 1 lists each campsite's locations to choose from (or Decline). Step 2 opens
+ * [ReserveDatesDialog] with days other winners booked greyed out. Step 3 shows the campsite's
+ * rules; agreeing saves the booking with [SharedLotteryRepository.confirm].
+ *
+ * I Used Opus 5.5 to document this function
+ * Prompt: "Can you document this function?"
+ * Conversation: https://claude.ai/share/c834d783-5930-4800-8f67-da339fafedfd
+ * Date: Nov, 29, 2026
+ *
+ * @param appState  The app state (for the loaded campsites and the shared lottery database)
+ * @param lottery   The shared lottery the entrant won
+ * @param entrantID The winner
+ * @param onDismiss Called when the dialog closes (also after a successful booking or decline)
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
 internal fun SharedLotteryReservationDialog(

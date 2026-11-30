@@ -38,6 +38,10 @@ import java.util.concurrent.TimeUnit
 import java.time.LocalDateTime
 import androidx.navigation.compose.rememberNavController
 import androidx.compose.ui.test.onAllNodesWithText
+import com.example.code.database.DatabaseCampsites
+import com.example.code.database.DatabaseChat
+import com.example.code.database.DatabaseEntrants
+import com.example.code.classes.SharedLottery
 
 /**
  * Prompts: "make test cases for this in any case" and "make all test cases for this,

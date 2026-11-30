@@ -20,6 +20,10 @@ import org.junit.Rule
 import org.junit.Test
 import java.time.LocalDate
 import java.time.LocalDateTime
+import com.example.code.database.DatabaseCampsiteOwners
+import com.example.code.database.DatabaseCampsites
+import com.example.code.classes.SharedLottery
+import com.example.code.classes.SharedLotteryBooking
 
 /**
  * Tests registration, shared signup and winner choice. The prompt "work on 2.04.08"
