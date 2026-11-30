@@ -364,12 +364,13 @@ class EntrantMessagesTest {
         composeTestRule.waitForIdle()
     }
 
-    // Picks December 11 + 12 (inside every campsite's dates) and confirms
+    // Picks December 11 + 12 (inside every campsite's dates), acknowledges rules, and confirms
     private fun pickDatesAndConfirm() {
         composeTestRule.onNodeWithText("Confirm reservation").assertIsNotEnabled()
         composeTestRule.onNodeWithTag("reserveDay_2026-12-11").performClick()
         composeTestRule.onNodeWithTag("reserveDay_2026-12-12").performClick()
         composeTestRule.onNodeWithText("2 day(s) selected").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("rulesAcknowledgment").performClick()
         composeTestRule.onNodeWithText("Confirm reservation").assertIsEnabled().performClick()
         composeTestRule.onNodeWithText("Agree").performClick()
         composeTestRule.waitForIdle()
@@ -466,7 +467,7 @@ class EntrantMessagesTest {
         verify(exactly = 1) {
             appState.chat.addMessage(match {
                 it.text == "Damn" && !it.fromOwner && !it.automated &&
-                        it.campsiteID == "c_5" && it.entrantID == user
+                    it.campsiteID == "c_5" && it.entrantID == user
             })
         }
         // The entrant's own message doesn't notify anyone on this phone
@@ -518,6 +519,7 @@ class EntrantMessagesTest {
         composeTestRule.onNodeWithTag("reserveDay_2026-12-11").performClick()
         composeTestRule.onNodeWithTag("reserveDay_2026-12-12").performClick()
         composeTestRule.onNodeWithText("2 day(s) selected").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("rulesAcknowledgment").performClick()
         composeTestRule.onNodeWithText("Confirm reservation").performClick()
         composeTestRule.onNodeWithText("Agree").performClick()
         composeTestRule.waitForIdle()
@@ -636,7 +638,7 @@ class EntrantMessagesTest {
         verify(exactly = 1) {
             appState.chat.addMessage(match {
                 it.text == "Is the site dog friendly?" && !it.fromOwner &&
-                        it.campsiteID == "c_4" && it.entrantID == user && it.ownerID == "owner_c_4"
+                    it.campsiteID == "c_4" && it.entrantID == user && it.ownerID == "owner_c_4"
             })
         }
         // ...and is now part of the conversation the owner would load
@@ -691,7 +693,7 @@ class EntrantMessagesTest {
         verify(exactly = 1) {
             appState.chat.addMessage(match {
                 it.type == RESERVATION_DECLINED && it.automated && it.locationIndex == 0 &&
-                        it.campsiteID == "c_4" && it.entrantID == user && it.text == declinedText(c4)
+                    it.campsiteID == "c_4" && it.entrantID == user && it.text == declinedText(c4)
             })
         }
         // ...and the phone showed a "Reservation declined" notification
@@ -787,6 +789,7 @@ class EntrantMessagesTest {
         // Changing the dates and confirming again doesn't repeat the message
         composeTestRule.onNodeWithText("Change Dates").performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rulesAcknowledgment").performClick()
         composeTestRule.onNodeWithText("Confirm reservation").performClick()
         composeTestRule.onNodeWithText("Agree").performClick()
         composeTestRule.waitForIdle()
@@ -794,7 +797,7 @@ class EntrantMessagesTest {
         verify(exactly = 1) {
             appState.chat.addMessage(match {
                 it.type == RESERVATION_CONFIRMED && it.automated && it.locationIndex == 0 &&
-                        it.campsiteID == "c_4" && it.entrantID == user
+                    it.campsiteID == "c_4" && it.entrantID == user
             })
         }
         // Confirming sends one phone notification; re-confirming the same dates doesn't add another
@@ -868,5 +871,52 @@ class EntrantMessagesTest {
         allSites.filter { it != c2 }.forEach {
             composeTestRule.onNodeWithText(it.getName()).assertDoesNotExist()
         }
+    }
+
+    /**
+     * US 02.11.01: As a campsite owner, I want entrants to confirm that they have read the campsite rules and policies before confirming their reservation.
+     * Prompt: "US 02.11.01 As a campsite owner, I want entrants to confirm that they have read the campsite rules and policies before confirming their reservation."
+     * Implemented with Android Studio AI Agent
+     */
+    @Test
+    fun entrantMustConfirmRulesBeforeReserving() {
+        val entrant = entrantExample()
+        val appState = fakeAppState(entrant)
+        val siteWithRules = c4.apply { setRules(listOf("No loud noise after 10 PM", "No open campfires")) }
+        openReservations(appState)
+        waitForLotteryNotifications()
+
+        goToMessages()
+        openChat(siteWithRules)
+        openCalendar(1)
+
+        // Verify rules & policies title and list are displayed
+        composeTestRule.onNodeWithText("Campsite rules and policies").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Campsite rules").assertIsDisplayed()
+        composeTestRule.onNodeWithText("No loud noise after 10 PM").assertIsDisplayed()
+        composeTestRule.onNodeWithText("No open campfires").assertIsDisplayed()
+
+        // Confirm button should be disabled initially (no dates selected, rules not checked)
+        composeTestRule.onNodeWithText("Confirm reservation").assertIsNotEnabled()
+
+        // Select dates only: Confirm button should STILL be disabled because rules checkbox is not checked
+        composeTestRule.onNodeWithTag("reserveDay_2026-12-11").performClick()
+        composeTestRule.onNodeWithText("Confirm reservation").assertIsNotEnabled()
+
+        // Check rules checkbox: now Confirm button should be enabled
+        composeTestRule.onNodeWithTag("rulesAcknowledgment").performClick()
+        composeTestRule.onNodeWithText("Confirm reservation").assertIsEnabled()
+
+        // Uncheck rules checkbox: Confirm button should become disabled again
+        composeTestRule.onNodeWithTag("rulesAcknowledgment").performClick()
+        composeTestRule.onNodeWithText("Confirm reservation").assertIsNotEnabled()
+
+        // Re-check rules checkbox and confirm reservation
+        composeTestRule.onNodeWithTag("rulesAcknowledgment").performClick()
+        composeTestRule.onNodeWithText("Confirm reservation").performClick()
+        composeTestRule.waitForIdle()
+
+        // Reservation is successfully confirmed
+        composeTestRule.onNodeWithText(reservedText(1, siteWithRules)).assertIsDisplayed()
     }
 }

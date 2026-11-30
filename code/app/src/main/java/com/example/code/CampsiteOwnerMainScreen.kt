@@ -160,6 +160,7 @@ private val OwnerDarkColors = OwnerThemeColors(
 )
 
 /**
+ * **This was made using Codex on November 27, 2026. Prompt: Can you please document the campsite owner screens?
  * Campsite owner dashboard for managing owned campsites, lottery listings, reservations,
  * entrant notifications, and campsite QR codes.
  *

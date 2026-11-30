@@ -575,7 +575,7 @@ fun ReserveDatesDialog(
                         .clickable { onDismiss() }
                         .padding(start = 8.dp)
                         .testTag("closeReserveDates")
-                )
+                )//s
             }
         },
         text = {

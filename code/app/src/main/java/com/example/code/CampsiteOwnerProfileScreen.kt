@@ -1,4 +1,5 @@
 /**
+ * * **This was made using Codex on November 27, 2026. Prompt: Can you please document the campsite owner screens?
  * Campsite owner profile screens.
  *
  * [CampsiteOwnerProfileScreen]      Displays the signed-in owner's profile and profile

@@ -70,7 +70,7 @@ import com.example.code.classes.SharedLottery
 // TODO: DELETE these colours. We want colour choices to be in ui.Theme
 private val ScreenBackground = Color(0xFFFDF8F3)
 private val ButtonPurple = Color(0xFF6750A4)
-
+//s
 /** Campsite Details Screen
  * Shows the campsite the entrant picked (appState.viewingCampsiteID): a header with its name and
  * location, a Details tab and a Reviews tab, and buttons to join or leave the waiting list, active
@@ -147,15 +147,15 @@ fun CampsiteDetailsScreen(
         mutableStateOf(
             if (groupID != null) id != null && id in group?.entrants.orEmpty()
             else campsite != null && id != null && (
-                    campsite.entrantInList(id) ||
-                            lists?.get(WAITING_LIST)?.contains(campsite.campsiteID) == true ||
-                            lists?.get(ACTIVE_CAMPSITES)?.contains(campsite.campsiteID) == true
-                    )
+                campsite.entrantInList(id) ||
+                    lists?.get(WAITING_LIST)?.contains(campsite.campsiteID) == true ||
+                    lists?.get(ACTIVE_CAMPSITES)?.contains(campsite.campsiteID) == true
+                )
         )
     }
     // True while today is within the campsite's lottery dates
     val lotteryActive = group?.gate(now) == WaitlistJoinResult.JOINED ||
-            groupID == null && campsite?.isLotteryActive(now.toLocalDate()) == true
+        groupID == null && campsite?.isLotteryActive(now.toLocalDate()) == true
     val joinAvailability = appState.userID?.let {
         if (groupID != null) group?.admission(it, now) else liveListing?.waitlistJoinResult(it, now)
     }
@@ -339,8 +339,8 @@ fun CampsiteDetailsScreen(
                     if (campsite != null && userID != null && isJoined) {
                         // Which of the entrant's lists the campsite is on (the campsite itself only has a waitingList)
                         val inActiveLottery = movedToActiveLottery ||
-                                currentEntrant?.getCampsiteLists()?.get(ACTIVE_CAMPSITES)
-                                    ?.contains(campsite.campsiteID) == true
+                            currentEntrant?.getCampsiteLists()?.get(ACTIVE_CAMPSITES)
+                                ?.contains(campsite.campsiteID) == true
                         // Button that handles you joining the active list or not
                         Button(
                             enabled = !isSaving && joinAvailability in listOf(WaitlistJoinResult.JOINED, WaitlistJoinResult.FULL),
@@ -653,6 +653,17 @@ private fun CampsiteDetailsTab(campsite: Campsite?, group: SharedLottery?, owner
         text = campsite?.getDescription() ?: "",
         fontSize = 16.sp
     )
+
+    // US 02.11.01: Display Campsite Rules & Policies in details view
+    // Prompt: "US 02.11.01 As a campsite owner, I want entrants to confirm that they have read the campsite rules and policies before confirming their reservation."
+    val rules = campsite?.getRules().orEmpty()
+    if (rules.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(12.dp))
+        Text("Rules & Policies:", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        rules.forEach { rule ->
+            Text("• $rule", fontSize = 16.sp)
+        }
+    }
 }
 
 /** Colour behind the dates a campsite is available (light blue) */
@@ -840,9 +851,9 @@ private fun CalendarDay(
     val backgroundColor = if (highlighted) CalendarHighlight else Color.Transparent
     val textColor = if (highlighted) Color.Black else LocalContentColor.current.copy(alpha = 0.5f)
     val roundStart = !isDateAvailable(date.minusDays(1), ranges) ||
-            date.dayOfWeek == DayOfWeek.SUNDAY || date.dayOfMonth == 1
+        date.dayOfWeek == DayOfWeek.SUNDAY || date.dayOfMonth == 1
     val roundEnd = !isDateAvailable(date.plusDays(1), ranges) ||
-            date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfMonth == date.lengthOfMonth()
+        date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfMonth == date.lengthOfMonth()
     val startRadius = if (roundStart) 16.dp else 0.dp
     val endRadius = if (roundEnd) 16.dp else 0.dp
     val shape = RoundedCornerShape(
@@ -910,7 +921,7 @@ fun JoinWaitingListDialog(
             Text(
                 if (success)
                     "You've joined the $listName for ${campsiteName ?: "this campsite"}. " +
-                            "You'll be notified if you're selected in the lottery."
+                        "You'll be notified if you're selected in the lottery."
                 else
                     failureMessage ?: "Something went wrong while joining the $listName. Please try again."
             )
@@ -947,7 +958,7 @@ fun LeaveWaitingListDialog(
             Text(
                 if (success)
                     "You've been removed from the $listName for ${campsiteName ?: "this campsite"}. " +
-                            "You can join again at any time before the lottery closes."
+                        "You can join again at any time before the lottery closes."
                 else
                     "Something went wrong while leaving the $listName. Please try again."
             )
