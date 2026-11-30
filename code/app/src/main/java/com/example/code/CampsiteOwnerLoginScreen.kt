@@ -1,6 +1,6 @@
 /**
  * Campsite owner account entry screen.
- ** **This was made using Codex on November 27, 2026. Prompt: Can you please document the campsite owner screens?
+ *
  * [CampsiteOwnerLoginScreen] Provides email-based login and owner registration.
  * Registration supports US 02.01.01 (register a campsite owner); after successful
  * entry, the owner can continue to campsite registration and management on the

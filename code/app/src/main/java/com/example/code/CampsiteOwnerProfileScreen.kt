@@ -77,6 +77,14 @@ import androidx.compose.ui.res.painterResource
  * @param appState Shared application state containing the current owner and repositories.
  */
 @RequiresApi(Build.VERSION_CODES.O)
+/**
+ * Displays the signed-in campsite owner's profile and profile management actions.
+ * Supports US 02.01.04 (view campsite owner account details) and provides access to
+ * editing the owner's name, username, contact information, description, and profile image.
+ *
+ * @param navController Navigation controller used by profile actions.
+ * @param appState Shared application state containing the current owner and repositories.
+ */
 @Composable
 fun CampsiteOwnerProfileScreen(
     navController: NavController,
